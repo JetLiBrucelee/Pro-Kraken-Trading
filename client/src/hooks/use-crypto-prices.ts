@@ -1,10 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { queryClient } from "@/lib/queryClient";
 import type { CryptoPrice } from "@shared/schema";
 
 export function useCryptoPrices() {
+  // Subscribe to WebSocket price updates for real-time feel
+  useEffect(() => {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "price_update" && data.prices) {
+          // Update the cache with new prices
+          queryClient.setQueryData(["/api/prices"], data.prices);
+        }
+      } catch {
+        // Ignore parse errors
+      }
+    };
+    
+    return () => {
+      ws.close();
+    };
+  }, []);
+
   return useQuery<CryptoPrice[]>({
     queryKey: ["/api/prices"],
-    refetchInterval: 30000,
+    refetchInterval: 10000, // Fallback polling every 10 seconds
   });
 }
 

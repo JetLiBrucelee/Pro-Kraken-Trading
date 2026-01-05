@@ -74,9 +74,9 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
   const btcPending = parseNumericValue(balance?.btcPending);
   const totalBtc = btcAvailable + btcPending;
   
-  // Use fixed AUD amounts from transactions, not live price conversion
-  const totalAud = pendingAudAmount + availableAudAmount;
-  const hasPending = pendingAudAmount > 0;
+  // Calculate live AUD value from BTC holdings * current BTC price (real-time updates)
+  const liveAudValue = totalBtc * btcPrice;
+  const hasPending = btcPending > 0;
 
   return (
     <Card className="col-span-full lg:col-span-2" data-testid="card-total-balance">
@@ -93,13 +93,13 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
         <div>
           <div className="flex items-baseline gap-2 flex-wrap">
             <span className="text-4xl font-bold font-mono tracking-tight" data-testid="text-balance-aud">
-              {formatCurrency(totalAud, "AUD")}
+              {formatCurrency(liveAudValue, "AUD")}
             </span>
             <span className="text-muted-foreground">AUD</span>
           </div>
           {hasPending && (
             <p className="text-sm text-muted-foreground mt-1">
-              Includes {formatCurrency(pendingAudAmount, "AUD")} pending approval
+              Includes {formatCrypto(btcPending, 6)} BTC pending approval
             </p>
           )}
         </div>
@@ -118,19 +118,19 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
               <SiEthereum className="w-3 h-3" /> ETH Value
             </p>
             <p className="font-mono font-medium" data-testid="text-balance-eth">
-              {formatCrypto(ethPrice > 0 ? totalAud / ethPrice : 0, 4)}
+              {formatCrypto(ethPrice > 0 ? liveAudValue / ethPrice : 0, 4)}
             </p>
           </div>
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">USD Value</p>
             <p className="font-mono font-medium" data-testid="text-balance-usd">
-              USD {formatCurrency(totalAud * 0.65, "USD").replace("$", "")}
+              USD {formatCurrency(liveAudValue * 0.65, "USD").replace("$", "")}
             </p>
           </div>
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">EUR Value</p>
             <p className="font-mono font-medium" data-testid="text-balance-eur">
-              EUR {formatCurrency(totalAud * 0.60, "EUR").replace("$", "")}
+              EUR {formatCurrency(liveAudValue * 0.60, "EUR").replace("$", "")}
             </p>
           </div>
         </div>
@@ -258,8 +258,9 @@ export default function UserDashboard() {
 
   const balance = userData?.balance || null;
   const transactions = userData?.transactions || [];
-  const btcPrice = userData?.btcPrice || 0;
-  const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 0;
+  // Use live prices from useCryptoPrices for real-time updates
+  const btcPrice = prices?.find(p => p.symbol === "BTC")?.price || 155000;
+  const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 5200;
   const pendingAudAmount = userData?.pendingAudAmount || 0;
   const availableAudAmount = userData?.availableAudAmount || 0;
 

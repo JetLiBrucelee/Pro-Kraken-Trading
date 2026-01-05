@@ -25,10 +25,11 @@ let cachedPrices: CryptoPrice[] = [];
 let lastPriceUpdate = 0;
 
 const connectedClients: Map<string, WebSocket[]> = new Map();
+const allConnectedSockets: Set<WebSocket> = new Set(); // Track ALL WebSocket connections for broadcasts
 
 async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
   const now = Date.now();
-  if (now - lastPriceUpdate < 30000 && cachedPrices.length > 0) {
+  if (now - lastPriceUpdate < 10000 && cachedPrices.length > 0) {
     return cachedPrices;
   }
 
@@ -121,12 +122,11 @@ function broadcastToUser(userId: string, message: object) {
 
 function broadcastToAll(message: object) {
   const messageStr = JSON.stringify(message);
-  connectedClients.forEach((clients) => {
-    clients.forEach(ws => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(messageStr);
-      }
-    });
+  // Broadcast to ALL connected sockets (not just authenticated ones)
+  allConnectedSockets.forEach(ws => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(messageStr);
+    }
   });
 }
 
@@ -202,6 +202,9 @@ export async function registerRoutes(
   wss.on("connection", (ws, req) => {
     let userId: string | null = null;
     
+    // Track all connected sockets for price broadcasts
+    allConnectedSockets.add(ws);
+    
     ws.on("message", (data) => {
       try {
         const message = JSON.parse(data.toString());
@@ -217,6 +220,9 @@ export async function registerRoutes(
     });
     
     ws.on("close", () => {
+      // Remove from all sockets set
+      allConnectedSockets.delete(ws);
+      
       if (userId !== null) {
         const existing = connectedClients.get(userId) || [];
         const filtered = existing.filter(client => client !== ws);
@@ -228,6 +234,16 @@ export async function registerRoutes(
       }
     });
   });
+
+  // Real-time price broadcasting every 10 seconds
+  setInterval(async () => {
+    try {
+      const prices = await fetchCryptoPrices();
+      broadcastToAll({ type: "price_update", prices });
+    } catch (error) {
+      // Silent fail - prices will be fetched on next interval
+    }
+  }, 10000);
 
   app.post("/api/auth/login", async (req, res) => {
     try {
