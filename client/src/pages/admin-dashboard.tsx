@@ -1,15 +1,17 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth-context";
+import { useCryptoPrices, formatCurrency, formatCrypto } from "@/hooks/use-crypto-prices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
-import { formatCurrency, formatCrypto } from "@/hooks/use-crypto-prices";
 import { 
   Users, 
   Activity, 
@@ -38,7 +39,11 @@ import {
   Settings,
   Building2,
   Send,
-  Save
+  Save,
+  Eye,
+  Mail,
+  Calendar,
+  TrendingUp
 } from "lucide-react";
 import { SiBitcoin } from "react-icons/si";
 import type { User, Balance, Transaction, AccessCode, AdminTreasury } from "@shared/schema";
@@ -340,7 +345,14 @@ function TopUpDialog({ user, treasury, onSuccess }: { user: AdminUser; treasury:
   );
 }
 
-function UserRow({ user, treasury, onRefresh }: { user: AdminUser; treasury: AdminTreasury[]; onRefresh: () => void }) {
+function UserDetailsDialog({ user, treasury, btcPrice, onRefresh }: { 
+  user: AdminUser; 
+  treasury: AdminTreasury[]; 
+  btcPrice: number;
+  onRefresh: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  
   const getInitials = (name: string) => {
     return name
       .split(" ")
@@ -353,51 +365,221 @@ function UserRow({ user, treasury, onRefresh }: { user: AdminUser; treasury: Adm
   const btcAvailable = parseNumericValue(user.balance?.btcAvailable);
   const btcPending = parseNumericValue(user.balance?.btcPending);
   const totalBtc = btcAvailable + btcPending;
+  
+  // Calculate values in different currencies
+  const audValue = totalBtc * btcPrice;
+  const usdValue = audValue * 0.65; // Approximate AUD to USD
+
+  const recentTransactions = user.transactions.slice(0, 5);
 
   return (
-    <tr className="border-b border-border" data-testid={`row-user-${user.id}`}>
-      <td className="py-4 px-4">
-        <div className="flex items-center gap-3">
-          <Avatar className="h-10 w-10">
-            <AvatarFallback className="bg-primary text-primary-foreground">
-              {getInitials(user.fullName)}
-            </AvatarFallback>
-          </Avatar>
-          <div>
-            <p className="font-medium" data-testid={`text-user-name-${user.id}`}>{user.fullName}</p>
-            <p className="text-sm text-muted-foreground">{user.email}</p>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost" data-testid={`button-view-user-${user.id}`}>
+          <Eye className="w-4 h-4" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>User Details</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-6">
+          <div className="flex items-start gap-4">
+            <Avatar className="h-16 w-16">
+              <AvatarFallback className="bg-primary text-primary-foreground text-xl">
+                {getInitials(user.fullName)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1">
+              <h3 className="text-xl font-bold" data-testid={`text-detail-name-${user.id}`}>{user.fullName}</h3>
+              <div className="flex items-center gap-2 text-muted-foreground mt-1">
+                <Mail className="w-4 h-4" />
+                <span>{user.email}</span>
+              </div>
+              <div className="flex items-center gap-2 mt-2">
+                <Badge variant={user.role === "admin" ? "default" : "secondary"} className="capitalize">
+                  {user.role}
+                </Badge>
+                {user.requiresAccessCode && (
+                  <Badge variant="outline">Access Code Required</Badge>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </td>
-      <td className="py-4 px-4">
-        <Badge variant={user.role === "admin" ? "default" : "secondary"} className="capitalize">
-          {user.role}
-        </Badge>
-      </td>
-      <td className="py-4 px-4 text-right">
-        <div>
-          <p className="font-mono font-medium" data-testid={`text-user-balance-${user.id}`}>
-            {formatCrypto(totalBtc, 8)} BTC
-          </p>
-          {btcPending > 0 && (
-            <p className="text-xs text-yellow-500">
-              {formatCrypto(btcPending, 8)} pending
-            </p>
+
+          <div className="grid grid-cols-3 gap-4">
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                  <SiBitcoin className="w-4 h-4 text-orange-500" />
+                  BTC Balance
+                </div>
+                <p className="text-xl font-bold font-mono mt-1" data-testid={`text-detail-btc-${user.id}`}>
+                  {formatCrypto(totalBtc, 8)}
+                </p>
+                {btcPending > 0 && (
+                  <p className="text-xs text-yellow-500">{formatCrypto(btcPending, 8)} pending</p>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                  <span className="font-medium">$</span>
+                  AUD Value
+                </div>
+                <p className="text-xl font-bold font-mono mt-1" data-testid={`text-detail-aud-${user.id}`}>
+                  {formatCurrency(audValue, "AUD")}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                  <span className="font-medium">$</span>
+                  USD Value
+                </div>
+                <p className="text-xl font-bold font-mono mt-1" data-testid={`text-detail-usd-${user.id}`}>
+                  {formatCurrency(usdValue, "USD")}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div>
+            <h4 className="font-semibold mb-3 flex items-center gap-2">
+              <Activity className="w-4 h-4" />
+              Recent Transactions ({user.transactions.length} total)
+            </h4>
+            {recentTransactions.length === 0 ? (
+              <p className="text-muted-foreground text-sm">No transactions yet</p>
+            ) : (
+              <ScrollArea className="h-40">
+                <div className="space-y-2">
+                  {recentTransactions.map((tx) => (
+                    <div key={tx.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center ${
+                          tx.type === "receive" ? "bg-green-500/10" : "bg-orange-500/10"
+                        }`}>
+                          {tx.type === "receive" ? (
+                            <TrendingUp className="w-4 h-4 text-green-500" />
+                          ) : (
+                            <Send className="w-4 h-4 text-orange-500" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="text-sm font-medium capitalize">{tx.type}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(tx.date).toLocaleDateString()}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className={`font-mono font-medium ${
+                          tx.type === "receive" ? "text-green-500" : "text-orange-500"
+                        }`}>
+                          {tx.type === "receive" ? "+" : "-"}{formatCrypto(parseNumericValue(tx.amountBtc), 8)} BTC
+                        </p>
+                        <Badge variant="outline" className="text-xs capitalize">
+                          {tx.status}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ScrollArea>
+            )}
+          </div>
+
+          {user.role !== "admin" && (
+            <div className="flex items-center justify-end gap-2 pt-2 border-t">
+              <AccessCodeDialog user={user} onSuccess={() => { onRefresh(); }} />
+              <TopUpDialog user={user} treasury={treasury} onSuccess={() => { onRefresh(); setOpen(false); }} />
+            </div>
           )}
         </div>
-      </td>
-      <td className="py-4 px-4 text-right">
-        <p className="text-sm text-muted-foreground">{user.transactions.length} transactions</p>
-      </td>
-      <td className="py-4 px-4 text-right">
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UserCard({ user, treasury, btcPrice, onRefresh }: { 
+  user: AdminUser; 
+  treasury: AdminTreasury[];
+  btcPrice: number;
+  onRefresh: () => void;
+}) {
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+  };
+
+  const btcAvailable = parseNumericValue(user.balance?.btcAvailable);
+  const btcPending = parseNumericValue(user.balance?.btcPending);
+  const totalBtc = btcAvailable + btcPending;
+  
+  // Calculate values in different currencies
+  const audValue = totalBtc * btcPrice;
+  const usdValue = audValue * 0.65; // Approximate AUD to USD
+
+  return (
+    <Card className="hover-elevate" data-testid={`card-user-${user.id}`}>
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-12 w-12">
+              <AvatarFallback className="bg-primary text-primary-foreground">
+                {getInitials(user.fullName)}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <p className="font-semibold" data-testid={`text-card-name-${user.id}`}>{user.fullName}</p>
+              <p className="text-sm text-muted-foreground">{user.email}</p>
+              <Badge variant={user.role === "admin" ? "default" : "secondary"} className="capitalize mt-1">
+                {user.role}
+              </Badge>
+            </div>
+          </div>
+          <UserDetailsDialog user={user} treasury={treasury} btcPrice={btcPrice} onRefresh={onRefresh} />
+        </div>
+        
+        <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t">
+          <div>
+            <p className="text-xs text-muted-foreground flex items-center gap-1">
+              <SiBitcoin className="w-3 h-3 text-orange-500" />
+              BTC
+            </p>
+            <p className="font-mono font-medium text-sm" data-testid={`text-card-btc-${user.id}`}>
+              {formatCrypto(totalBtc, 6)}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">AUD</p>
+            <p className="font-mono font-medium text-sm" data-testid={`text-card-aud-${user.id}`}>
+              {formatCurrency(audValue, "AUD")}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">USD</p>
+            <p className="font-mono font-medium text-sm" data-testid={`text-card-usd-${user.id}`}>
+              {formatCurrency(usdValue, "USD")}
+            </p>
+          </div>
+        </div>
+
         {user.role !== "admin" && (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center gap-2 mt-4 pt-4 border-t">
             <AccessCodeDialog user={user} onSuccess={onRefresh} />
             <TopUpDialog user={user} treasury={treasury} onSuccess={onRefresh} />
           </div>
         )}
-      </td>
-    </tr>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -479,7 +661,7 @@ function PendingTransactionRow({ tx, onRefresh }: { tx: PendingTransaction; onRe
           <p className="text-sm font-mono truncate">{tx.source}</p>
           {isBankTransfer && tx.bankDetails && (
             <p className="text-xs text-muted-foreground">
-              BSB: {(tx.bankDetails as { bsb: string }).bsb}, Acc: {(tx.bankDetails as { accountNumber: string }).accountNumber}
+              BSB: {String((tx.bankDetails as Record<string, unknown>).bsb || "")}, Acc: {String((tx.bankDetails as Record<string, unknown>).accountNumber || "")}
             </p>
           )}
           {isWalletTransfer && tx.walletAddress && (
@@ -717,30 +899,20 @@ function SettingsPanel() {
   );
 }
 
-export default function AdminDashboard() {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeTab, setActiveTab] = useState("users");
-  const { user: authUser } = useAuth();
-
-  const { data: users, isLoading, refetch } = useQuery<AdminUser[]>({
-    queryKey: ["/api/admin/users"],
-  });
-
-  const { data: treasury = [] } = useQuery<AdminTreasury[]>({
-    queryKey: ["/api/admin/treasury"],
-    refetchInterval: 5000,
-  });
-
-  const { data: pendingTransactions = [], refetch: refetchPending } = useQuery<PendingTransaction[]>({
-    queryKey: ["/api/admin/pending-transactions"],
-    refetchInterval: 5000,
-  });
-
-  const filteredUsers = users?.filter(user => 
-    user.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    user.email.toLowerCase().includes(searchQuery.toLowerCase())
-  ) || [];
-
+// Overview Panel - shows stats and pending transactions
+function OverviewPanel({ 
+  users, 
+  treasury, 
+  pendingTransactions, 
+  isLoading,
+  onRefresh 
+}: { 
+  users: AdminUser[] | undefined;
+  treasury: AdminTreasury[];
+  pendingTransactions: PendingTransaction[];
+  isLoading: boolean;
+  onRefresh: () => void;
+}) {
   const totalUsers = users?.filter(u => u.role !== "admin").length || 0;
   const totalBtc = users?.reduce((sum, user) => {
     const btcAvailable = parseNumericValue(user.balance?.btcAvailable);
@@ -751,50 +923,8 @@ export default function AdminDashboard() {
   const treasuryBtc = treasury.find(t => t.currency === "BTC");
   const treasuryBalance = parseNumericValue(treasuryBtc?.balance);
 
-  const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
-    queryClient.invalidateQueries({ queryKey: ["/api/admin/treasury"] });
-    queryClient.invalidateQueries({ queryKey: ["/api/admin/pending-transactions"] });
-    refetch();
-    refetchPending();
-  };
-
-  useEffect(() => {
-    if (!authUser?.id) return;
-    
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    
-    ws.onopen = () => {
-      ws.send(JSON.stringify({ type: "auth", userId: authUser.id }));
-    };
-    
-    ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === "treasury_update" || data.type === "balance_update" || 
-            data.type === "pending_transaction" || data.type === "transaction_update") {
-          handleRefresh();
-        }
-      } catch (e) {
-        console.error("WebSocket message error:", e);
-      }
-    };
-    
-    return () => {
-      ws.close();
-    };
-  }, [authUser?.id]);
-
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold" data-testid="text-admin-title">Admin Dashboard</h1>
-        <p className="text-muted-foreground">
-          Manage users, transactions, and platform settings
-        </p>
-      </div>
-
+    <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {isLoading ? (
           <>
@@ -835,115 +965,213 @@ export default function AdminDashboard() {
         )}
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          <TabsTrigger value="users" data-testid="tab-users">
-            <Users className="w-4 h-4 mr-2" />
-            Users
-          </TabsTrigger>
-          <TabsTrigger value="transactions" data-testid="tab-transactions">
-            <Clock className="w-4 h-4 mr-2" />
-            Pending ({pendingTransactions.length})
-          </TabsTrigger>
-          <TabsTrigger value="settings" data-testid="tab-settings">
-            <Settings className="w-4 h-4 mr-2" />
-            Settings
-          </TabsTrigger>
-        </TabsList>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg font-semibold flex items-center gap-2">
+            <Clock className="w-5 h-5 text-yellow-500" />
+            Pending Transactions
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0 overflow-auto">
+          <table className="w-full min-w-[900px]">
+            <thead className="bg-muted/50">
+              <tr>
+                <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">User</th>
+                <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">Type</th>
+                <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">Destination</th>
+                <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Amount</th>
+                <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Date</th>
+                <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pendingTransactions.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                    <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
+                    No pending transactions
+                  </td>
+                </tr>
+              ) : (
+                pendingTransactions.map((tx) => (
+                  <PendingTransactionRow key={tx.id} tx={tx} onRefresh={onRefresh} />
+                ))
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
 
-        <TabsContent value="users" className="mt-6">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-4 pb-4">
-              <CardTitle className="text-lg font-semibold">User Management</CardTitle>
-              <div className="relative max-w-xs">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search users..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-9"
-                  data-testid="input-search-users"
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="p-0 overflow-auto">
-              <table className="w-full min-w-[800px]">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">User</th>
-                    <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">Role</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Balance (BTC)</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Activity</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center">
-                        <Skeleton className="h-4 w-48 mx-auto" />
-                      </td>
-                    </tr>
-                  ) : filteredUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                        No users found
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredUsers.map((user) => (
-                      <UserRow key={user.id} user={user} treasury={treasury} onRefresh={handleRefresh} />
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        </TabsContent>
+// Users Panel - shows all users with their balances
+function UsersPanel({ 
+  users, 
+  treasury, 
+  btcPrice,
+  isLoading,
+  onRefresh 
+}: { 
+  users: AdminUser[] | undefined;
+  treasury: AdminTreasury[];
+  btcPrice: number;
+  isLoading: boolean;
+  onRefresh: () => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState("");
+  
+  const filteredUsers = users?.filter(user => 
+    user.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    user.email.toLowerCase().includes(searchQuery.toLowerCase())
+  ) || [];
 
-        <TabsContent value="transactions" className="mt-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg font-semibold flex items-center gap-2">
-                <Clock className="w-5 h-5 text-yellow-500" />
-                Pending Transactions
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 overflow-auto">
-              <table className="w-full min-w-[900px]">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">User</th>
-                    <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">Type</th>
-                    <th className="py-3 px-4 text-left text-sm font-medium text-muted-foreground">Destination</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Amount</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Date</th>
-                    <th className="py-3 px-4 text-right text-sm font-medium text-muted-foreground">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pendingTransactions.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-muted-foreground">
-                        <Clock className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                        No pending transactions
-                      </td>
-                    </tr>
-                  ) : (
-                    pendingTransactions.map((tx) => (
-                      <PendingTransactionRow key={tx.id} tx={tx} onRefresh={handleRefresh} />
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        </TabsContent>
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold">All Users</h2>
+          <p className="text-muted-foreground">View and manage user accounts with live balance data</p>
+        </div>
+        <div className="relative max-w-xs">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            placeholder="Search users..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+            data-testid="input-search-users"
+          />
+        </div>
+      </div>
 
-        <TabsContent value="settings" className="mt-6">
-          <SettingsPanel />
-        </TabsContent>
-      </Tabs>
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <Skeleton className="h-48" />
+          <Skeleton className="h-48" />
+          <Skeleton className="h-48" />
+        </div>
+      ) : filteredUsers.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-muted-foreground">
+            <Users className="w-12 h-12 mx-auto mb-4 opacity-50" />
+            <p>No users found</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredUsers.map((user) => (
+            <UserCard 
+              key={user.id} 
+              user={user} 
+              treasury={treasury}
+              btcPrice={btcPrice}
+              onRefresh={onRefresh} 
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AdminDashboard() {
+  const [location] = useLocation();
+  const { user: authUser } = useAuth();
+  const { data: cryptoPrices } = useCryptoPrices();
+
+  // Get BTC price for AUD calculations from the prices array
+  const btcPriceData = cryptoPrices?.find(p => p.symbol === "BTC");
+  const btcPrice = btcPriceData?.price || 150000;
+
+  const { data: users, isLoading, refetch } = useQuery<AdminUser[]>({
+    queryKey: ["/api/admin/users"],
+  });
+
+  const { data: treasury = [] } = useQuery<AdminTreasury[]>({
+    queryKey: ["/api/admin/treasury"],
+    refetchInterval: 5000,
+  });
+
+  const { data: pendingTransactions = [], refetch: refetchPending } = useQuery<PendingTransaction[]>({
+    queryKey: ["/api/admin/pending-transactions"],
+    refetchInterval: 5000,
+  });
+
+  const handleRefresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/treasury"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/pending-transactions"] });
+    refetch();
+    refetchPending();
+  };
+
+  useEffect(() => {
+    if (!authUser?.id) return;
+    
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "auth", userId: authUser.id }));
+    };
+    
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === "treasury_update" || data.type === "balance_update" || 
+            data.type === "pending_transaction" || data.type === "transaction_update") {
+          handleRefresh();
+        }
+      } catch (e) {
+        console.error("WebSocket message error:", e);
+      }
+    };
+    
+    return () => {
+      ws.close();
+    };
+  }, [authUser?.id]);
+
+  // Determine which view to show based on URL
+  const isUsersPage = location === "/admin/users";
+  const isSettingsPage = location === "/admin/settings";
+
+  return (
+    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      <div>
+        <h1 className="text-2xl font-bold" data-testid="text-admin-title">
+          {isUsersPage ? "User Management" : isSettingsPage ? "Platform Settings" : "Admin Overview"}
+        </h1>
+        <p className="text-muted-foreground">
+          {isUsersPage 
+            ? "View all users with their BTC, AUD, and USD balances" 
+            : isSettingsPage 
+              ? "Configure platform settings and withdrawal limits"
+              : "Monitor platform activity and manage pending transactions"
+          }
+        </p>
+      </div>
+
+      {isUsersPage ? (
+        <UsersPanel 
+          users={users} 
+          treasury={treasury} 
+          btcPrice={btcPrice}
+          isLoading={isLoading} 
+          onRefresh={handleRefresh} 
+        />
+      ) : isSettingsPage ? (
+        <SettingsPanel />
+      ) : (
+        <OverviewPanel 
+          users={users} 
+          treasury={treasury} 
+          pendingTransactions={pendingTransactions}
+          isLoading={isLoading} 
+          onRefresh={handleRefresh} 
+        />
+      )}
     </div>
   );
 }
