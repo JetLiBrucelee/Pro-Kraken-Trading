@@ -368,16 +368,13 @@ export async function registerRoutes(
         return sum;
       }, 0);
       
-      console.log("Raw balance from DB:", JSON.stringify(balance));
-      console.log("btcAvailable type:", typeof balance?.btcAvailable, "value:", balance?.btcAvailable);
-      
       const serializedBalance = balance ? {
-        ...balance,
-        btcAvailable: balance.btcAvailable != null ? String(balance.btcAvailable) : "0",
-        btcPending: balance.btcPending != null ? String(balance.btcPending) : "0",
+        id: balance.id,
+        userId: balance.userId,
+        btcAvailable: balance.btcAvailable?.toString() ?? "0",
+        btcPending: balance.btcPending?.toString() ?? "0",
+        updatedAt: balance.updatedAt,
       } : null;
-      
-      console.log("Serialized balance:", JSON.stringify(serializedBalance));
       
       res.json({ 
         balance: serializedBalance, 
@@ -508,9 +505,11 @@ export async function registerRoutes(
           const accessCodes = await storage.getAccessCodesByUser(user.id);
           const { password: _, ...safeUser } = user;
           const serializedBalance = balance ? {
-            ...balance,
-            btcAvailable: String(balance.btcAvailable || "0"),
-            btcPending: String(balance.btcPending || "0"),
+            id: balance.id,
+            userId: balance.userId,
+            btcAvailable: balance.btcAvailable?.toString() ?? "0",
+            btcPending: balance.btcPending?.toString() ?? "0",
+            updatedAt: balance.updatedAt,
           } : null;
           return { ...safeUser, balance: serializedBalance, transactions, accessCodes };
         })
