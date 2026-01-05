@@ -342,12 +342,40 @@ export async function registerRoutes(
       const btcPrice = prices.find(p => p.symbol === "BTC")?.price || 155000;
       const usdtPrice = prices.find(p => p.symbol === "USDT")?.price || 1.55;
       
+      // Calculate pending AUD amount from pending deposit transactions
+      const pendingDeposits = transactions.filter(t => 
+        t.status === "pending" && (t.type === "deposit" || t.type === "receive")
+      );
+      const pendingAudAmount = pendingDeposits.reduce((sum, t) => {
+        if (t.currency === "AUD") {
+          return sum + Number(t.amount);
+        }
+        return sum;
+      }, 0);
+      
+      // Calculate available AUD amount from completed deposits
+      const completedDeposits = transactions.filter(t => 
+        t.status === "completed" && (t.type === "deposit" || t.type === "receive")
+      );
+      const completedWithdrawals = transactions.filter(t => 
+        t.status === "completed" && (t.type === "send" || t.type === "withdrawal")
+      );
+      const availableAudAmount = completedDeposits.reduce((sum, t) => {
+        if (t.currency === "AUD") return sum + Number(t.amount);
+        return sum;
+      }, 0) - completedWithdrawals.reduce((sum, t) => {
+        if (t.currency === "AUD") return sum + Number(t.amount);
+        return sum;
+      }, 0);
+      
       res.json({ 
         balance, 
         transactions,
         btcPrice,
         usdtPrice,
-        btcToUsdt: btcPrice / usdtPrice
+        btcToUsdt: btcPrice / usdtPrice,
+        pendingAudAmount,
+        availableAudAmount
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch user data" });

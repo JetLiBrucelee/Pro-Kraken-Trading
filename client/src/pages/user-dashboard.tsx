@@ -49,22 +49,24 @@ interface BalanceCardProps {
   balance: Balance | null;
   btcPrice: number;
   ethPrice: number;
+  pendingAudAmount: number;
+  availableAudAmount: number;
 }
 
-function BalanceCard({ balance, btcPrice, ethPrice }: BalanceCardProps) {
+function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableAudAmount }: BalanceCardProps) {
   const btcAvailable = Number(balance?.btcAvailable || 0);
   const btcPending = Number(balance?.btcPending || 0);
   const totalBtc = btcAvailable + btcPending;
   
-  const totalAud = totalBtc * btcPrice;
-  const availableAud = btcAvailable * btcPrice;
-  const pendingAud = btcPending * btcPrice;
+  // Use fixed AUD amounts from transactions, not live price conversion
+  const totalAud = pendingAudAmount + availableAudAmount;
+  const hasPending = pendingAudAmount > 0;
 
   return (
     <Card className="col-span-full lg:col-span-2" data-testid="card-total-balance">
       <CardHeader className="flex flex-row items-center justify-between gap-4 pb-2">
         <CardTitle className="text-lg font-semibold">Total Balance</CardTitle>
-        {btcPending > 0 && (
+        {hasPending && (
           <Badge variant="secondary" className="gap-1 animate-pulse">
             <Clock className="w-3 h-3" />
             Pending Transfer
@@ -79,9 +81,9 @@ function BalanceCard({ balance, btcPrice, ethPrice }: BalanceCardProps) {
             </span>
             <span className="text-muted-foreground">AUD</span>
           </div>
-          {btcPending > 0 && (
+          {hasPending && (
             <p className="text-sm text-muted-foreground mt-1">
-              Includes {formatCurrency(pendingAud, "AUD")} pending approval
+              Includes {formatCurrency(pendingAudAmount, "AUD")} pending approval
             </p>
           )}
         </div>
@@ -226,6 +228,8 @@ interface UserData {
   btcPrice: number;
   usdtPrice: number;
   btcToUsdt: number;
+  pendingAudAmount: number;
+  availableAudAmount: number;
 }
 
 export default function UserDashboard() {
@@ -240,6 +244,8 @@ export default function UserDashboard() {
   const transactions = userData?.transactions || [];
   const btcPrice = userData?.btcPrice || 0;
   const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 0;
+  const pendingAudAmount = userData?.pendingAudAmount || 0;
+  const availableAudAmount = userData?.availableAudAmount || 0;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -265,7 +271,13 @@ export default function UserDashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <BalanceCard balance={balance} btcPrice={btcPrice} ethPrice={ethPrice} />
+          <BalanceCard 
+            balance={balance} 
+            btcPrice={btcPrice} 
+            ethPrice={ethPrice} 
+            pendingAudAmount={pendingAudAmount}
+            availableAudAmount={availableAudAmount}
+          />
           <QuickActions />
         </div>
       )}
