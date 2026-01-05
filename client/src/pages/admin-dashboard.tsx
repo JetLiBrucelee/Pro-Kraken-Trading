@@ -43,6 +43,22 @@ import {
 import { SiBitcoin } from "react-icons/si";
 import type { User, Balance, Transaction, AccessCode, AdminTreasury } from "@shared/schema";
 
+// Helper to safely parse numeric values from API (handles strings, numbers, and Drizzle objects)
+function parseNumericValue(value: unknown): number {
+  if (value == null) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const num = parseFloat(value);
+    return isNaN(num) ? 0 : num;
+  }
+  // Handle Drizzle numeric objects like {n: "15.23", scale: 8}
+  if (typeof value === 'object' && 'n' in value) {
+    const num = parseFloat(String((value as { n: string }).n));
+    return isNaN(num) ? 0 : num;
+  }
+  return 0;
+}
+
 interface AdminUser extends User {
   balance: Balance | null;
   transactions: Transaction[];
@@ -217,7 +233,7 @@ function TopUpDialog({ user, treasury, onSuccess }: { user: AdminUser; treasury:
   const { toast } = useToast();
 
   const treasuryBtc = treasury.find(t => t.currency === "BTC");
-  const maxBtc = Number(treasuryBtc?.balance || 0);
+  const maxBtc = parseNumericValue(treasuryBtc?.balance);
 
   const topUpMutation = useMutation({
     mutationFn: async (data: { userId: string; amountBtc: number }) => {
@@ -334,8 +350,8 @@ function UserRow({ user, treasury, onRefresh }: { user: AdminUser; treasury: Adm
       .slice(0, 2);
   };
 
-  const btcAvailable = Number(user.balance?.btcAvailable || 0);
-  const btcPending = Number(user.balance?.btcPending || 0);
+  const btcAvailable = parseNumericValue(user.balance?.btcAvailable);
+  const btcPending = parseNumericValue(user.balance?.btcPending);
   const totalBtc = btcAvailable + btcPending;
 
   return (
@@ -727,13 +743,13 @@ export default function AdminDashboard() {
 
   const totalUsers = users?.filter(u => u.role !== "admin").length || 0;
   const totalBtc = users?.reduce((sum, user) => {
-    const btcAvailable = Number(user.balance?.btcAvailable || 0);
-    const btcPending = Number(user.balance?.btcPending || 0);
+    const btcAvailable = parseNumericValue(user.balance?.btcAvailable);
+    const btcPending = parseNumericValue(user.balance?.btcPending);
     return sum + btcAvailable + btcPending;
   }, 0) || 0;
   const totalTransactions = users?.reduce((sum, user) => sum + user.transactions.length, 0) || 0;
   const treasuryBtc = treasury.find(t => t.currency === "BTC");
-  const treasuryBalance = Number(treasuryBtc?.balance || 0);
+  const treasuryBalance = parseNumericValue(treasuryBtc?.balance);
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
