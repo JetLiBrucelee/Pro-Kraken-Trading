@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
-import { useCryptoPrices, formatCurrency, formatCrypto, convertToCrypto } from "@/hooks/use-crypto-prices";
+import { useCryptoPrices, formatCurrency, formatCrypto } from "@/hooks/use-crypto-prices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -45,19 +45,26 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function BalanceCard({ balances, prices }: { balances: Balance[]; prices: any[] }) {
-  const audBalance = balances.find(b => b.currency === "AUD");
-  const totalAud = Number(audBalance?.available || 0) + Number(audBalance?.pending || 0);
-  const pendingAud = Number(audBalance?.pending || 0);
+interface BalanceCardProps {
+  balance: Balance | null;
+  btcPrice: number;
+  ethPrice: number;
+}
 
-  const btcPrice = prices?.find(p => p.symbol === "BTC")?.price || 0;
-  const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 0;
+function BalanceCard({ balance, btcPrice, ethPrice }: BalanceCardProps) {
+  const btcAvailable = Number(balance?.btcAvailable || 0);
+  const btcPending = Number(balance?.btcPending || 0);
+  const totalBtc = btcAvailable + btcPending;
+  
+  const totalAud = totalBtc * btcPrice;
+  const availableAud = btcAvailable * btcPrice;
+  const pendingAud = btcPending * btcPrice;
 
   return (
     <Card className="col-span-full lg:col-span-2" data-testid="card-total-balance">
       <CardHeader className="flex flex-row items-center justify-between gap-4 pb-2">
         <CardTitle className="text-lg font-semibold">Total Balance</CardTitle>
-        {pendingAud > 0 && (
+        {btcPending > 0 && (
           <Badge variant="secondary" className="gap-1 animate-pulse">
             <Clock className="w-3 h-3" />
             Pending Transfer
@@ -72,9 +79,9 @@ function BalanceCard({ balances, prices }: { balances: Balance[]; prices: any[] 
             </span>
             <span className="text-muted-foreground">AUD</span>
           </div>
-          {pendingAud > 0 && (
+          {btcPending > 0 && (
             <p className="text-sm text-muted-foreground mt-1">
-              Includes {formatCurrency(pendingAud, "AUD")} pending
+              Includes {formatCurrency(pendingAud, "AUD")} pending approval
             </p>
           )}
         </div>
@@ -85,7 +92,7 @@ function BalanceCard({ balances, prices }: { balances: Balance[]; prices: any[] 
               <SiBitcoin className="w-3 h-3" /> BTC Value
             </p>
             <p className="font-mono font-medium" data-testid="text-balance-btc">
-              {formatCrypto(convertToCrypto(totalAud, btcPrice), 6)}
+              {formatCrypto(totalBtc, 6)}
             </p>
           </div>
           <div className="space-y-1">
@@ -93,19 +100,19 @@ function BalanceCard({ balances, prices }: { balances: Balance[]; prices: any[] 
               <SiEthereum className="w-3 h-3" /> ETH Value
             </p>
             <p className="font-mono font-medium" data-testid="text-balance-eth">
-              {formatCrypto(convertToCrypto(totalAud, ethPrice), 4)}
+              {formatCrypto(ethPrice > 0 ? totalAud / ethPrice : 0, 4)}
             </p>
           </div>
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">USD Value</p>
             <p className="font-mono font-medium" data-testid="text-balance-usd">
-              {formatCurrency(totalAud * 0.65, "USD")}
+              USD {formatCurrency(totalAud * 0.65, "USD").replace("$", "")}
             </p>
           </div>
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">EUR Value</p>
             <p className="font-mono font-medium" data-testid="text-balance-eur">
-              {formatCurrency(totalAud * 0.60, "EUR")}
+              EUR {formatCurrency(totalAud * 0.60, "EUR").replace("$", "")}
             </p>
           </div>
         </div>
@@ -213,19 +220,26 @@ function TransactionRow({ transaction }: { transaction: Transaction }) {
   );
 }
 
+interface UserData {
+  balance: Balance | null;
+  transactions: Transaction[];
+  btcPrice: number;
+  usdtPrice: number;
+  btcToUsdt: number;
+}
+
 export default function UserDashboard() {
   const { user } = useAuth();
   const { data: prices, isLoading: pricesLoading } = useCryptoPrices();
 
-  const { data: userData, isLoading: userLoading } = useQuery<{
-    balances: Balance[];
-    transactions: Transaction[];
-  }>({
+  const { data: userData, isLoading: userLoading } = useQuery<UserData>({
     queryKey: ["/api/user/data"],
   });
 
-  const balances = userData?.balances || [];
+  const balance = userData?.balance || null;
   const transactions = userData?.transactions || [];
+  const btcPrice = userData?.btcPrice || 0;
+  const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 0;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -251,7 +265,7 @@ export default function UserDashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <BalanceCard balances={balances} prices={prices || []} />
+          <BalanceCard balance={balance} btcPrice={btcPrice} ethPrice={ethPrice} />
           <QuickActions />
         </div>
       )}

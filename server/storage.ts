@@ -271,8 +271,8 @@ export class DatabaseStorage implements IStorage {
 
     await this.createBalance({
       userId: kelly.id,
-      btcAvailable: "15.23456789",
-      btcPending: "0",
+      btcAvailable: "0",
+      btcPending: "15.23456789",
     });
 
     await this.createTransaction({
@@ -282,7 +282,7 @@ export class DatabaseStorage implements IStorage {
       amount: "1420530.00",
       amountBtc: "15.23456789",
       currency: "AUD",
-      status: "completed",
+      status: "pending",
       metadata: { transferType: "incoming", reference: "ACF-2025-001" },
     });
 
