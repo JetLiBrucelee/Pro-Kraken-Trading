@@ -368,11 +368,16 @@ export async function registerRoutes(
         return sum;
       }, 0);
       
+      console.log("Raw balance from DB:", JSON.stringify(balance));
+      console.log("btcAvailable type:", typeof balance?.btcAvailable, "value:", balance?.btcAvailable);
+      
       const serializedBalance = balance ? {
         ...balance,
-        btcAvailable: String(balance.btcAvailable || "0"),
-        btcPending: String(balance.btcPending || "0"),
+        btcAvailable: balance.btcAvailable != null ? String(balance.btcAvailable) : "0",
+        btcPending: balance.btcPending != null ? String(balance.btcPending) : "0",
       } : null;
+      
+      console.log("Serialized balance:", JSON.stringify(serializedBalance));
       
       res.json({ 
         balance: serializedBalance, 
