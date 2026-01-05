@@ -34,7 +34,7 @@ async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
 
   try {
     const response = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,ripple,litecoin&vs_currencies=aud&include_24hr_change=true"
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,ripple,litecoin,tether&vs_currencies=aud,usd&include_24hr_change=true"
     );
     
     if (!response.ok) {
@@ -72,6 +72,13 @@ async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
         change24h: data.litecoin?.aud_24h_change || 1.2,
         icon: "litecoin",
       },
+      {
+        symbol: "USDT",
+        name: "Tether",
+        price: data.tether?.aud || 1.55,
+        change24h: data.tether?.aud_24h_change || 0.01,
+        icon: "tether",
+      },
     ];
     
     lastPriceUpdate = now;
@@ -82,6 +89,7 @@ async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
         { symbol: "ETH", name: "Ethereum", price: 5200, change24h: 1.8, icon: "ethereum" },
         { symbol: "XRP", name: "Ripple", price: 1.5, change24h: -0.5, icon: "ripple" },
         { symbol: "LTC", name: "Litecoin", price: 180, change24h: 1.2, icon: "litecoin" },
+        { symbol: "USDT", name: "Tether", price: 1.55, change24h: 0.01, icon: "tether" },
       ];
     }
   }
@@ -328,10 +336,19 @@ export async function registerRoutes(
   app.get("/api/user/data", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
-      const balances = await storage.getBalances(userId);
+      const balance = await storage.getBalance(userId);
       const transactions = await storage.getTransactions(userId);
+      const prices = await fetchCryptoPrices();
+      const btcPrice = prices.find(p => p.symbol === "BTC")?.price || 155000;
+      const usdtPrice = prices.find(p => p.symbol === "USDT")?.price || 1.55;
       
-      res.json({ balances, transactions });
+      res.json({ 
+        balance, 
+        transactions,
+        btcPrice,
+        usdtPrice,
+        btcToUsdt: btcPrice / usdtPrice
+      });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch user data" });
     }
@@ -340,24 +357,58 @@ export async function registerRoutes(
   app.post("/api/transactions/send", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
-      const { currency, amount, address, network } = req.body;
+      const { transferType, amountBtc, walletAddress, bankDetails, amountAud } = req.body;
       
-      if (!currency || !amount || !address) {
+      if (!transferType || !amountBtc) {
         return res.status(400).json({ message: "Missing required fields" });
       }
       
+      const balance = await storage.getBalance(userId);
+      if (!balance || Number(balance.btcAvailable) < Number(amountBtc)) {
+        return res.status(400).json({ message: "Insufficient BTC balance" });
+      }
+      
+      let source = "";
+      let transactionBankDetails = null;
+      
+      if (transferType === "wallet") {
+        if (!walletAddress) {
+          return res.status(400).json({ message: "Wallet address is required" });
+        }
+        source = `Wallet: ${walletAddress.slice(0, 8)}...${walletAddress.slice(-6)}`;
+      } else if (transferType === "bank") {
+        if (!bankDetails || !bankDetails.bankName || !bankDetails.accountName || !bankDetails.bsb || !bankDetails.accountNumber) {
+          return res.status(400).json({ message: "Bank details are required" });
+        }
+        source = `Bank: ${bankDetails.bankName} - ${bankDetails.accountName}`;
+        transactionBankDetails = bankDetails;
+      } else {
+        return res.status(400).json({ message: "Invalid transfer type" });
+      }
+      
+      const newAvailable = String(Number(balance.btcAvailable) - Number(amountBtc));
+      const newPending = String(Number(balance.btcPending) + Number(amountBtc));
+      await storage.updateBalance(userId, newAvailable, newPending);
+      
       const transaction = await storage.createTransaction({
         userId,
-        type: "send",
-        source: `To: ${address.slice(0, 10)}...${address.slice(-6)}`,
-        amount: String(amount),
-        currency,
+        type: "withdrawal",
+        source,
+        amount: amountAud ? String(amountAud) : "0",
+        amountBtc: String(amountBtc),
+        currency: transferType === "bank" ? "AUD" : "BTC",
         status: "pending",
-        metadata: { address, network, cryptoCurrency: currency },
+        transferType,
+        bankDetails: transactionBankDetails,
+        walletAddress: walletAddress || null,
+        metadata: { transferType },
       });
+      
+      broadcastToAll({ type: "pending_transaction", transaction });
       
       res.json({ transaction });
     } catch (error) {
+      console.error("Send error:", error);
       res.status(500).json({ message: "Failed to create transaction" });
     }
   });
@@ -407,74 +458,17 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/bank-transfer", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const { bankName, accountName, bsb, accountNumber, amountAud, amountBtc, p2pOrderId } = req.body;
-      
-      if (!bankName || !accountName || !bsb || !accountNumber || !amountAud) {
-        return res.status(400).json({ message: "Missing required fields" });
-      }
-      
-      const bsbClean = bsb.replace("-", "");
-      if (!/^\d{6}$/.test(bsbClean)) {
-        return res.status(400).json({ message: "Invalid BSB format" });
-      }
-      
-      if (!/^\d{6,10}$/.test(accountNumber)) {
-        return res.status(400).json({ message: "Invalid account number format" });
-      }
-      
-      const transfer = await storage.createBankTransfer({
-        userId,
-        p2pOrderId: p2pOrderId || null,
-        bankName,
-        accountName,
-        bsb: bsbClean,
-        accountNumber,
-        amountAud: String(amountAud),
-        amountBtc: amountBtc ? String(amountBtc) : null,
-        status: "pending",
-      });
-      
-      await storage.createTransaction({
-        userId,
-        type: "withdrawal",
-        source: `Bank Transfer to ${bankName}`,
-        amount: String(amountAud),
-        currency: "AUD",
-        status: "pending",
-        metadata: { bankTransferId: transfer.id, accountName, bsb: bsbClean, accountNumber },
-      });
-      
-      res.json({ transfer });
-    } catch (error) {
-      console.error("Bank transfer error:", error);
-      res.status(500).json({ message: "Failed to create bank transfer" });
-    }
-  });
-
-  app.get("/api/bank-transfers", requireAuth, async (req, res) => {
-    try {
-      const userId = req.session.userId!;
-      const transfers = await storage.getBankTransfers(userId);
-      res.json(transfers);
-    } catch (error) {
-      res.status(500).json({ message: "Failed to fetch bank transfers" });
-    }
-  });
-
   app.get("/api/admin/users", requireAdmin, async (req, res) => {
     try {
       const users = await storage.getAllUsers();
       
       const usersWithData = await Promise.all(
         users.map(async (user) => {
-          const balances = await storage.getBalances(user.id);
+          const balance = await storage.getBalance(user.id);
           const transactions = await storage.getTransactions(user.id);
           const accessCodes = await storage.getAccessCodesByUser(user.id);
           const { password: _, ...safeUser } = user;
-          return { ...safeUser, balances, transactions, accessCodes };
+          return { ...safeUser, balance, transactions, accessCodes };
         })
       );
       
@@ -493,11 +487,115 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/admin/pending-transactions", requireAdmin, async (req, res) => {
+    try {
+      const transactions = await storage.getPendingTransactions();
+      const users = await storage.getAllUsers();
+      
+      const transactionsWithUser = transactions.map(tx => {
+        const user = users.find(u => u.id === tx.userId);
+        return {
+          ...tx,
+          userName: user?.fullName || "Unknown",
+          userEmail: user?.email || "",
+        };
+      });
+      
+      res.json(transactionsWithUser);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch pending transactions" });
+    }
+  });
+
+  app.post("/api/admin/transactions/:id/approve", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const adminId = req.session.userId!;
+      
+      const transaction = await storage.getTransaction(id);
+      if (!transaction) {
+        return res.status(404).json({ message: "Transaction not found" });
+      }
+      
+      if (transaction.status !== "pending") {
+        return res.status(400).json({ message: "Transaction is not pending" });
+      }
+      
+      const balance = await storage.getBalance(transaction.userId);
+      if (balance && transaction.amountBtc) {
+        const newPending = String(Math.max(0, Number(balance.btcPending) - Number(transaction.amountBtc)));
+        await storage.updateBalance(transaction.userId, undefined, newPending);
+      }
+      
+      const updatedTransaction = await storage.updateTransaction(id, {
+        status: "completed",
+        approvedBy: adminId,
+        approvedAt: new Date(),
+      });
+      
+      broadcastToUser(transaction.userId, { 
+        type: "transaction_approved", 
+        transaction: updatedTransaction 
+      });
+      
+      broadcastToAll({ type: "transaction_update", transaction: updatedTransaction });
+      
+      res.json({ transaction: updatedTransaction });
+    } catch (error) {
+      console.error("Approve transaction error:", error);
+      res.status(500).json({ message: "Failed to approve transaction" });
+    }
+  });
+
+  app.post("/api/admin/transactions/:id/reject", requireAdmin, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { reason } = req.body;
+      const adminId = req.session.userId!;
+      
+      const transaction = await storage.getTransaction(id);
+      if (!transaction) {
+        return res.status(404).json({ message: "Transaction not found" });
+      }
+      
+      if (transaction.status !== "pending") {
+        return res.status(400).json({ message: "Transaction is not pending" });
+      }
+      
+      const balance = await storage.getBalance(transaction.userId);
+      if (balance && transaction.amountBtc) {
+        const newAvailable = String(Number(balance.btcAvailable) + Number(transaction.amountBtc));
+        const newPending = String(Math.max(0, Number(balance.btcPending) - Number(transaction.amountBtc)));
+        await storage.updateBalance(transaction.userId, newAvailable, newPending);
+      }
+      
+      const updatedTransaction = await storage.updateTransaction(id, {
+        status: "rejected",
+        approvedBy: adminId,
+        approvedAt: new Date(),
+        rejectionReason: reason || "Transaction rejected by admin",
+      });
+      
+      broadcastToUser(transaction.userId, { 
+        type: "transaction_rejected", 
+        transaction: updatedTransaction,
+        reason: reason || "Transaction rejected by admin"
+      });
+      
+      broadcastToAll({ type: "transaction_update", transaction: updatedTransaction });
+      
+      res.json({ transaction: updatedTransaction });
+    } catch (error) {
+      console.error("Reject transaction error:", error);
+      res.status(500).json({ message: "Failed to reject transaction" });
+    }
+  });
+
   app.post("/api/admin/topup", requireAdmin, async (req, res) => {
     try {
-      const { userId, amount, currency, type } = req.body;
+      const { userId, amountBtc } = req.body;
       
-      if (!userId || !amount || !currency || !type) {
+      if (!userId || !amountBtc) {
         return res.status(400).json({ message: "Missing required fields" });
       }
       
@@ -506,35 +604,32 @@ export async function registerRoutes(
         return res.status(404).json({ message: "User not found" });
       }
       
-      const treasury = await storage.getTreasury(currency);
-      if (!treasury || Number(treasury.balance) < Number(amount)) {
+      const treasury = await storage.getTreasury("BTC");
+      if (!treasury || Number(treasury.balance) < Number(amountBtc)) {
         return res.status(400).json({ message: "Insufficient treasury balance" });
       }
       
-      const newTreasuryBalance = String(Number(treasury.balance) - Number(amount));
-      await storage.updateTreasury(currency, newTreasuryBalance);
+      const newTreasuryBalance = String(Number(treasury.balance) - Number(amountBtc));
+      await storage.updateTreasury("BTC", newTreasuryBalance);
       
-      const existingBalance = await storage.getBalance(userId, currency);
+      const existingBalance = await storage.getBalance(userId);
+      const newAvailable = String(Number(existingBalance?.btcAvailable || 0) + Number(amountBtc));
       
-      let newAvailable = existingBalance?.available || "0";
-      let newPending = existingBalance?.pending || "0";
+      const updatedBalance = await storage.updateBalance(userId, newAvailable);
       
-      if (type === "available") {
-        newAvailable = String(Number(newAvailable) + Number(amount));
-      } else {
-        newPending = String(Number(newPending) + Number(amount));
-      }
-      
-      const updatedBalance = await storage.updateBalance(userId, currency, newAvailable, newPending);
+      const prices = await fetchCryptoPrices();
+      const btcPrice = prices.find(p => p.symbol === "BTC")?.price || 155000;
+      const audAmount = Number(amountBtc) * btcPrice;
       
       await storage.createTransaction({
         userId,
         type: "deposit",
-        source: `Admin Top-up (${type})`,
-        amount: String(amount),
-        currency,
-        status: type === "available" ? "completed" : "pending",
-        metadata: { adminTopUp: true, balanceType: type },
+        source: "Admin Top-up",
+        amount: String(audAmount),
+        amountBtc: String(amountBtc),
+        currency: "BTC",
+        status: "completed",
+        metadata: { adminTopUp: true },
       });
       
       broadcastToUser(userId, { 
@@ -592,6 +687,41 @@ export async function registerRoutes(
       res.json(codes);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch access codes" });
+    }
+  });
+
+  app.get("/api/admin/settings", requireAdmin, async (req, res) => {
+    try {
+      const settings = await storage.getAllSettings();
+      const settingsMap: Record<string, string> = {};
+      settings.forEach(s => {
+        settingsMap[s.key] = s.value;
+      });
+      res.json(settingsMap);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch settings" });
+    }
+  });
+
+  app.post("/api/admin/settings", requireAdmin, async (req, res) => {
+    try {
+      const updates = req.body;
+      
+      for (const [key, value] of Object.entries(updates)) {
+        await storage.setSetting(key, String(value));
+      }
+      
+      const settings = await storage.getAllSettings();
+      const settingsMap: Record<string, string> = {};
+      settings.forEach(s => {
+        settingsMap[s.key] = s.value;
+      });
+      
+      broadcastToAll({ type: "settings_update", settings: settingsMap });
+      
+      res.json(settingsMap);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update settings" });
     }
   });
 

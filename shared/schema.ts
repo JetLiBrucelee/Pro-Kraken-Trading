@@ -19,18 +19,25 @@ export const transactions = pgTable("transactions", {
   type: text("type").notNull(),
   source: text("source").notNull(),
   amount: numeric("amount").notNull(),
+  amountBtc: numeric("amount_btc"),
   currency: text("currency").notNull(),
   status: text("status").notNull().default("pending"),
   date: timestamp("date").notNull().defaultNow(),
   metadata: jsonb("metadata"),
+  transferType: text("transfer_type"),
+  bankDetails: jsonb("bank_details"),
+  walletAddress: text("wallet_address"),
+  approvedBy: varchar("approved_by"),
+  approvedAt: timestamp("approved_at"),
+  rejectionReason: text("rejection_reason"),
 });
 
 export const balances = pgTable("balances", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull(),
-  currency: text("currency").notNull(),
-  available: numeric("available").notNull().default("0"),
-  pending: numeric("pending").notNull().default("0"),
+  userId: varchar("user_id").notNull().unique(),
+  btcAvailable: numeric("btc_available").notNull().default("0"),
+  btcPending: numeric("btc_pending").notNull().default("0"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 export const accessCodes = pgTable("access_codes", {
@@ -64,18 +71,11 @@ export const p2pOrders = pgTable("p2p_orders", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const bankTransfers = pgTable("bank_transfers", {
+export const adminSettings = pgTable("admin_settings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull(),
-  p2pOrderId: varchar("p2p_order_id"),
-  bankName: text("bank_name").notNull(),
-  accountName: text("account_name").notNull(),
-  bsb: varchar("bsb", { length: 7 }).notNull(),
-  accountNumber: varchar("account_number", { length: 12 }).notNull(),
-  amountAud: numeric("amount_aud").notNull(),
-  amountBtc: numeric("amount_btc"),
-  status: text("status").notNull().default("pending"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
+  key: text("key").notNull().unique(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 export const insertUserSchema = createInsertSchema(users).omit({ id: true });
@@ -84,7 +84,7 @@ export const insertBalanceSchema = createInsertSchema(balances).omit({ id: true 
 export const insertAccessCodeSchema = createInsertSchema(accessCodes).omit({ id: true });
 export const insertAdminTreasurySchema = createInsertSchema(adminTreasury).omit({ id: true });
 export const insertP2pOrderSchema = createInsertSchema(p2pOrders).omit({ id: true });
-export const insertBankTransferSchema = createInsertSchema(bankTransfers).omit({ id: true });
+export const insertAdminSettingsSchema = createInsertSchema(adminSettings).omit({ id: true });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -98,8 +98,8 @@ export type InsertAdminTreasury = z.infer<typeof insertAdminTreasurySchema>;
 export type AdminTreasury = typeof adminTreasury.$inferSelect;
 export type InsertP2pOrder = z.infer<typeof insertP2pOrderSchema>;
 export type P2pOrder = typeof p2pOrders.$inferSelect;
-export type InsertBankTransfer = z.infer<typeof insertBankTransferSchema>;
-export type BankTransfer = typeof bankTransfers.$inferSelect;
+export type InsertAdminSettings = z.infer<typeof insertAdminSettingsSchema>;
+export type AdminSettings = typeof adminSettings.$inferSelect;
 
 export const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -127,7 +127,7 @@ export interface CryptoPrice {
   icon: string;
 }
 
-export interface UserWithBalances extends User {
-  balances: Balance[];
+export interface UserWithBalance extends User {
+  balance: Balance | null;
   transactions: Transaction[];
 }

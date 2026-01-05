@@ -5,11 +5,11 @@ import {
   type AccessCode, type InsertAccessCode,
   type AdminTreasury, type InsertAdminTreasury,
   type P2pOrder, type InsertP2pOrder,
-  type BankTransfer, type InsertBankTransfer,
-  users, transactions, balances, accessCodes, adminTreasury, p2pOrders, bankTransfers
+  type AdminSettings, type InsertAdminSettings,
+  users, transactions, balances, accessCodes, adminTreasury, p2pOrders, adminSettings
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, not } from "drizzle-orm";
 import bcrypt from "bcrypt";
 
 export interface IStorage {
@@ -19,14 +19,16 @@ export interface IStorage {
   getAllUsers(): Promise<User[]>;
   updateUserActivity(userId: string): Promise<void>;
   
-  getBalances(userId: string): Promise<Balance[]>;
-  getBalance(userId: string, currency: string): Promise<Balance | undefined>;
+  getBalance(userId: string): Promise<Balance | undefined>;
   createBalance(balance: InsertBalance): Promise<Balance>;
-  updateBalance(userId: string, currency: string, available?: string, pending?: string): Promise<Balance | undefined>;
+  updateBalance(userId: string, btcAvailable?: string, btcPending?: string): Promise<Balance | undefined>;
   
   getTransactions(userId: string): Promise<Transaction[]>;
   createTransaction(transaction: InsertTransaction): Promise<Transaction>;
   getAllTransactions(): Promise<Transaction[]>;
+  getPendingTransactions(): Promise<Transaction[]>;
+  getTransaction(id: string): Promise<Transaction | undefined>;
+  updateTransaction(id: string, updates: Partial<Transaction>): Promise<Transaction | undefined>;
   
   createAccessCode(code: InsertAccessCode): Promise<AccessCode>;
   getAccessCode(code: string): Promise<AccessCode | undefined>;
@@ -41,8 +43,9 @@ export interface IStorage {
   getP2pOrders(userId: string): Promise<P2pOrder[]>;
   updateP2pOrderStatus(id: string, status: string): Promise<P2pOrder | undefined>;
   
-  createBankTransfer(transfer: InsertBankTransfer): Promise<BankTransfer>;
-  getBankTransfers(userId: string): Promise<BankTransfer[]>;
+  getSetting(key: string): Promise<AdminSettings | undefined>;
+  setSetting(key: string, value: string): Promise<AdminSettings>;
+  getAllSettings(): Promise<AdminSettings[]>;
   
   seedDatabase(): Promise<void>;
 }
@@ -74,13 +77,8 @@ export class DatabaseStorage implements IStorage {
     await db.update(users).set({ lastActivity: new Date() }).where(eq(users.id, userId));
   }
 
-  async getBalances(userId: string): Promise<Balance[]> {
-    return db.select().from(balances).where(eq(balances.userId, userId));
-  }
-
-  async getBalance(userId: string, currency: string): Promise<Balance | undefined> {
-    const [balance] = await db.select().from(balances)
-      .where(and(eq(balances.userId, userId), eq(balances.currency, currency)));
+  async getBalance(userId: string): Promise<Balance | undefined> {
+    const [balance] = await db.select().from(balances).where(eq(balances.userId, userId));
     return balance || undefined;
   }
 
@@ -89,26 +87,25 @@ export class DatabaseStorage implements IStorage {
     return balance;
   }
 
-  async updateBalance(userId: string, currency: string, available?: string, pending?: string): Promise<Balance | undefined> {
-    const existingBalance = await this.getBalance(userId, currency);
+  async updateBalance(userId: string, btcAvailable?: string, btcPending?: string): Promise<Balance | undefined> {
+    const existingBalance = await this.getBalance(userId);
     
     if (!existingBalance) {
       const [newBalance] = await db.insert(balances).values({
         userId,
-        currency,
-        available: available || "0",
-        pending: pending || "0",
+        btcAvailable: btcAvailable || "0",
+        btcPending: btcPending || "0",
       }).returning();
       return newBalance;
     }
     
-    const updateData: Partial<Balance> = {};
-    if (available !== undefined) updateData.available = available;
-    if (pending !== undefined) updateData.pending = pending;
+    const updateData: Partial<Balance> = { updatedAt: new Date() };
+    if (btcAvailable !== undefined) updateData.btcAvailable = btcAvailable;
+    if (btcPending !== undefined) updateData.btcPending = btcPending;
     
     const [updated] = await db.update(balances)
       .set(updateData)
-      .where(and(eq(balances.userId, userId), eq(balances.currency, currency)))
+      .where(eq(balances.userId, userId))
       .returning();
     return updated;
   }
@@ -126,6 +123,25 @@ export class DatabaseStorage implements IStorage {
 
   async getAllTransactions(): Promise<Transaction[]> {
     return db.select().from(transactions).orderBy(desc(transactions.date));
+  }
+
+  async getPendingTransactions(): Promise<Transaction[]> {
+    return db.select().from(transactions)
+      .where(eq(transactions.status, "pending"))
+      .orderBy(desc(transactions.date));
+  }
+
+  async getTransaction(id: string): Promise<Transaction | undefined> {
+    const [transaction] = await db.select().from(transactions).where(eq(transactions.id, id));
+    return transaction || undefined;
+  }
+
+  async updateTransaction(id: string, updates: Partial<Transaction>): Promise<Transaction | undefined> {
+    const [updated] = await db.update(transactions)
+      .set(updates)
+      .where(eq(transactions.id, id))
+      .returning();
+    return updated || undefined;
   }
 
   async createAccessCode(insertCode: InsertAccessCode): Promise<AccessCode> {
@@ -199,15 +215,32 @@ export class DatabaseStorage implements IStorage {
     return updated || undefined;
   }
 
-  async createBankTransfer(insertTransfer: InsertBankTransfer): Promise<BankTransfer> {
-    const [transfer] = await db.insert(bankTransfers).values(insertTransfer).returning();
-    return transfer;
+  async getSetting(key: string): Promise<AdminSettings | undefined> {
+    const [setting] = await db.select().from(adminSettings).where(eq(adminSettings.key, key));
+    return setting || undefined;
   }
 
-  async getBankTransfers(userId: string): Promise<BankTransfer[]> {
-    return db.select().from(bankTransfers)
-      .where(eq(bankTransfers.userId, userId))
-      .orderBy(desc(bankTransfers.createdAt));
+  async setSetting(key: string, value: string): Promise<AdminSettings> {
+    const existing = await this.getSetting(key);
+    
+    if (!existing) {
+      const [newSetting] = await db.insert(adminSettings).values({
+        key,
+        value,
+        updatedAt: new Date(),
+      }).returning();
+      return newSetting;
+    }
+    
+    const [updated] = await db.update(adminSettings)
+      .set({ value, updatedAt: new Date() })
+      .where(eq(adminSettings.key, key))
+      .returning();
+    return updated;
+  }
+
+  async getAllSettings(): Promise<AdminSettings[]> {
+    return db.select().from(adminSettings);
   }
 
   async seedDatabase(): Promise<void> {
@@ -238,9 +271,8 @@ export class DatabaseStorage implements IStorage {
 
     await this.createBalance({
       userId: kelly.id,
-      currency: "AUD",
-      available: "0",
-      pending: "1420530.00",
+      btcAvailable: "15.23456789",
+      btcPending: "0",
     });
 
     await this.createTransaction({
@@ -248,12 +280,21 @@ export class DatabaseStorage implements IStorage {
       type: "deposit",
       source: "Ausaf Credit Financial",
       amount: "1420530.00",
+      amountBtc: "15.23456789",
       currency: "AUD",
-      status: "pending",
+      status: "completed",
       metadata: { transferType: "incoming", reference: "ACF-2025-001" },
     });
 
     await this.updateTreasury("AUD", "900000000.00");
+    await this.updateTreasury("BTC", "10000.00");
+
+    await this.setSetting("platformName", "Pro Kraken Trading");
+    await this.setSetting("minWithdrawal", "0.001");
+    await this.setSetting("maxWithdrawal", "100");
+    await this.setSetting("withdrawalFeePercent", "0.1");
+    await this.setSetting("maintenanceMode", "false");
+    await this.setSetting("supportEmail", "support@prokraken.com");
 
     console.log("Database seeded successfully");
   }
