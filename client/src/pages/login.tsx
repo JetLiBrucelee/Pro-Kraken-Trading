@@ -7,13 +7,15 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Eye, EyeOff, Moon, Sun, TrendingUp, Shield, Zap } from "lucide-react";
+import { Loader2, Eye, EyeOff, Moon, Sun, TrendingUp, Shield, Zap, KeyRound } from "lucide-react";
 import { SiBitcoin, SiEthereum } from "react-icons/si";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [accessCode, setAccessCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showAccessCode, setShowAccessCode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const { login } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -31,8 +33,17 @@ export default function LoginPage() {
       return;
     }
 
+    if (showAccessCode && !accessCode) {
+      toast({
+        title: "Error",
+        description: "Please enter your access code",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsLoading(true);
-    const result = await login(email, password);
+    const result = await login(email, password, showAccessCode ? accessCode : undefined);
     setIsLoading(false);
 
     if (result.success) {
@@ -41,6 +52,13 @@ export default function LoginPage() {
         description: "Successfully logged in to Pro Kraken Trading",
       });
       setLocation("/dashboard");
+    } else if (result.requiresAccessCode) {
+      setShowAccessCode(true);
+      toast({
+        title: "Access Code Required",
+        description: "Please enter the 6-digit access code provided by your administrator",
+        variant: "destructive",
+      });
     } else {
       toast({
         title: "Login Failed",
@@ -126,7 +144,7 @@ export default function LoginPage() {
             <CardHeader className="space-y-1 pb-4">
               <h2 className="text-2xl font-bold tracking-tight">Welcome back</h2>
               <p className="text-muted-foreground">
-                Sign in to your trading account
+                {showAccessCode ? "Enter your access code to complete sign in" : "Sign in to your trading account"}
               </p>
             </CardHeader>
             <CardContent>
@@ -139,7 +157,7 @@ export default function LoginPage() {
                     placeholder="Enter your email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    disabled={isLoading}
+                    disabled={isLoading || showAccessCode}
                     data-testid="input-email"
                     className="h-11"
                   />
@@ -153,7 +171,7 @@ export default function LoginPage() {
                       placeholder="Enter your password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      disabled={isLoading}
+                      disabled={isLoading || showAccessCode}
                       data-testid="input-password"
                       className="h-11 pr-10"
                     />
@@ -173,6 +191,30 @@ export default function LoginPage() {
                     </Button>
                   </div>
                 </div>
+                
+                {showAccessCode && (
+                  <div className="space-y-2">
+                    <Label htmlFor="accessCode" className="flex items-center gap-2">
+                      <KeyRound className="w-4 h-4" />
+                      Access Code
+                    </Label>
+                    <Input
+                      id="accessCode"
+                      type="text"
+                      placeholder="Enter 6-digit access code"
+                      value={accessCode}
+                      onChange={(e) => setAccessCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      disabled={isLoading}
+                      data-testid="input-access-code"
+                      className="h-11 text-center text-2xl tracking-widest font-mono"
+                      maxLength={6}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Contact your administrator if you need a new access code
+                    </p>
+                  </div>
+                )}
+
                 <Button
                   type="submit"
                   className="w-full h-11 text-base font-semibold"
@@ -184,10 +226,27 @@ export default function LoginPage() {
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       Signing in...
                     </>
+                  ) : showAccessCode ? (
+                    "Verify & Sign In"
                   ) : (
                     "Sign In"
                   )}
                 </Button>
+
+                {showAccessCode && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={() => {
+                      setShowAccessCode(false);
+                      setAccessCode("");
+                    }}
+                    data-testid="button-back"
+                  >
+                    Back to login
+                  </Button>
+                )}
               </form>
 
               <div className="mt-6 pt-6 border-t border-border">

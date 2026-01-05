@@ -1,201 +1,171 @@
 import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
 import { 
-  ArrowUpDown, 
+  ArrowUpRight, 
+  ArrowDownLeft,
   Search, 
-  Star, 
   Shield, 
-  Clock, 
   CheckCircle2,
   TrendingUp,
-  Filter
+  Building2,
+  Loader2,
+  X
 } from "lucide-react";
-import { SiBitcoin, SiEthereum } from "react-icons/si";
-import { formatCurrency } from "@/hooks/use-crypto-prices";
-
-interface P2POffer {
-  id: string;
-  trader: string;
-  rating: number;
-  trades: number;
-  verified: boolean;
-  crypto: string;
-  fiatCurrency: string;
-  price: number;
-  available: number;
-  minLimit: number;
-  maxLimit: number;
-  paymentMethods: string[];
-  completionTime: string;
-}
-
-const mockBuyOffers: P2POffer[] = [
-  {
-    id: "1",
-    trader: "CryptoMaster",
-    rating: 4.9,
-    trades: 1250,
-    verified: true,
-    crypto: "BTC",
-    fiatCurrency: "AUD",
-    price: 158500,
-    available: 2.5,
-    minLimit: 100,
-    maxLimit: 50000,
-    paymentMethods: ["Bank Transfer", "PayID"],
-    completionTime: "15 min",
-  },
-  {
-    id: "2",
-    trader: "BitTrader_AU",
-    rating: 4.8,
-    trades: 890,
-    verified: true,
-    crypto: "BTC",
-    fiatCurrency: "AUD",
-    price: 159200,
-    available: 1.8,
-    minLimit: 500,
-    maxLimit: 100000,
-    paymentMethods: ["Bank Transfer"],
-    completionTime: "30 min",
-  },
-  {
-    id: "3",
-    trader: "AussieCoins",
-    rating: 4.7,
-    trades: 456,
-    verified: false,
-    crypto: "BTC",
-    fiatCurrency: "AUD",
-    price: 157800,
-    available: 0.85,
-    minLimit: 50,
-    maxLimit: 25000,
-    paymentMethods: ["PayID", "OSKO"],
-    completionTime: "10 min",
-  },
-];
-
-const mockSellOffers: P2POffer[] = [
-  {
-    id: "4",
-    trader: "FastBuyer",
-    rating: 4.95,
-    trades: 2100,
-    verified: true,
-    crypto: "BTC",
-    fiatCurrency: "AUD",
-    price: 155500,
-    available: 5.0,
-    minLimit: 100,
-    maxLimit: 200000,
-    paymentMethods: ["Bank Transfer", "PayID", "OSKO"],
-    completionTime: "5 min",
-  },
-  {
-    id: "5",
-    trader: "CoinBuyer_Pro",
-    rating: 4.6,
-    trades: 320,
-    verified: true,
-    crypto: "BTC",
-    fiatCurrency: "AUD",
-    price: 156200,
-    available: 3.2,
-    minLimit: 200,
-    maxLimit: 80000,
-    paymentMethods: ["Bank Transfer"],
-    completionTime: "20 min",
-  },
-];
-
-function OfferCard({ offer, type }: { offer: P2POffer; type: "buy" | "sell" }) {
-  const CryptoIcon = offer.crypto === "BTC" ? SiBitcoin : SiEthereum;
-  
-  return (
-    <Card className="hover-elevate" data-testid={`card-p2p-offer-${offer.id}`}>
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-4 mb-4">
-          <div className="flex items-center gap-3">
-            <Avatar className="h-10 w-10">
-              <AvatarFallback className="bg-primary/10 text-primary">
-                {offer.trader.slice(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="font-semibold">{offer.trader}</p>
-                {offer.verified && (
-                  <Shield className="w-4 h-4 text-primary" />
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />
-                <span>{offer.rating}</span>
-                <span className="text-border">|</span>
-                <span>{offer.trades} trades</span>
-              </div>
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="flex items-center gap-1">
-              <CryptoIcon className="w-4 h-4 text-primary" />
-              <span className="font-bold text-lg font-mono">
-                {formatCurrency(offer.price, offer.fiatCurrency)}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">per {offer.crypto}</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 mb-4 text-sm">
-          <div>
-            <p className="text-muted-foreground">Available</p>
-            <p className="font-mono font-medium">{offer.available} {offer.crypto}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Limit</p>
-            <p className="font-mono">
-              {formatCurrency(offer.minLimit, offer.fiatCurrency)} - {formatCurrency(offer.maxLimit, offer.fiatCurrency)}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 flex-wrap">
-            {offer.paymentMethods.map((method) => (
-              <Badge key={method} variant="secondary" className="text-xs">
-                {method}
-              </Badge>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Clock className="w-3 h-3 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">{offer.completionTime}</span>
-          </div>
-        </div>
-
-        <Button 
-          className="w-full mt-4" 
-          variant={type === "buy" ? "default" : "secondary"}
-          data-testid={`button-${type}-${offer.id}`}
-        >
-          {type === "buy" ? "Buy" : "Sell"} {offer.crypto}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
+import { SiBitcoin, SiEthereum, SiLitecoin } from "react-icons/si";
+import type { P2pOrder, CryptoPrice } from "@shared/schema";
 
 export default function P2PTrading() {
-  const [searchQuery, setSearchQuery] = useState("");
+  const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("buy");
+  const [orderType, setOrderType] = useState<"buy" | "sell">("sell");
+  const [cryptoCurrency, setCryptoCurrency] = useState("BTC");
+  const [amount, setAmount] = useState("");
+  const [showBankTransfer, setShowBankTransfer] = useState(false);
+  
+  const [bankName, setBankName] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [bsb, setBsb] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [amountAud, setAmountAud] = useState("");
+
+  const { data: prices = [] } = useQuery<CryptoPrice[]>({
+    queryKey: ["/api/prices"],
+    refetchInterval: 30000,
+  });
+
+  const { data: orders = [], isLoading: ordersLoading } = useQuery<P2pOrder[]>({
+    queryKey: ["/api/p2p/orders"],
+  });
+
+  const createOrderMutation = useMutation({
+    mutationFn: async (data: object) => {
+      return apiRequest("POST", "/api/p2p/order", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/p2p/orders"] });
+      toast({ title: "Order Created", description: "Looking for a matching trader..." });
+      setAmount("");
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to create order", variant: "destructive" });
+    },
+  });
+
+  const cancelOrderMutation = useMutation({
+    mutationFn: async (orderId: string) => {
+      return apiRequest("POST", `/api/p2p/order/${orderId}/cancel`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/p2p/orders"] });
+      toast({ title: "Order Cancelled" });
+    },
+  });
+
+  const bankTransferMutation = useMutation({
+    mutationFn: async (data: object) => {
+      return apiRequest("POST", "/api/bank-transfer", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/bank-transfers"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user/data"] });
+      toast({ title: "Transfer Initiated", description: "Your bank transfer is being processed" });
+      setShowBankTransfer(false);
+      resetBankForm();
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to create bank transfer", variant: "destructive" });
+    },
+  });
+
+  const resetBankForm = () => {
+    setBankName("");
+    setAccountName("");
+    setBsb("");
+    setAccountNumber("");
+    setAmountAud("");
+  };
+
+  const getCurrentPrice = (symbol: string) => {
+    const price = prices.find(p => p.symbol === symbol);
+    return price?.price || 0;
+  };
+
+  const handleCreateOrder = () => {
+    if (!amount || isNaN(Number(amount))) {
+      toast({ title: "Error", description: "Please enter a valid amount", variant: "destructive" });
+      return;
+    }
+
+    const pricePerUnit = getCurrentPrice(cryptoCurrency);
+    const totalAud = Number(amount) * pricePerUnit;
+
+    createOrderMutation.mutate({
+      type: orderType,
+      cryptoCurrency,
+      amount: Number(amount),
+      pricePerUnit,
+      totalAud,
+    });
+  };
+
+  const handleBankTransfer = () => {
+    if (!bankName || !accountName || !bsb || !accountNumber || !amountAud) {
+      toast({ title: "Error", description: "Please fill all fields", variant: "destructive" });
+      return;
+    }
+
+    const cleanBsb = bsb.replace("-", "");
+    if (!/^\d{6}$/.test(cleanBsb)) {
+      toast({ title: "Error", description: "BSB must be 6 digits", variant: "destructive" });
+      return;
+    }
+
+    if (!/^\d{6,10}$/.test(accountNumber)) {
+      toast({ title: "Error", description: "Account number must be 6-10 digits", variant: "destructive" });
+      return;
+    }
+
+    const btcPrice = getCurrentPrice("BTC");
+    const amountBtc = btcPrice > 0 ? Number(amountAud) / btcPrice : 0;
+
+    bankTransferMutation.mutate({
+      bankName,
+      accountName,
+      bsb: cleanBsb,
+      accountNumber,
+      amountAud: Number(amountAud),
+      amountBtc,
+    });
+  };
+
+  const formatBsb = (value: string) => {
+    const digits = value.replace(/\D/g, "").slice(0, 6);
+    if (digits.length > 3) {
+      return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+    }
+    return digits;
+  };
+
+  const getCryptoIcon = (symbol: string) => {
+    switch (symbol) {
+      case "BTC": return <SiBitcoin className="w-5 h-5" />;
+      case "ETH": return <SiEthereum className="w-5 h-5" />;
+      case "LTC": return <SiLitecoin className="w-5 h-5" />;
+      default: return <span className="font-bold text-sm">{symbol}</span>;
+    }
+  };
+
+  const activeOrders = orders.filter(o => o.status === "searching");
 
   return (
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
@@ -203,7 +173,7 @@ export default function P2PTrading() {
         <div>
           <h1 className="text-2xl font-bold" data-testid="text-p2p-title">P2P Trading</h1>
           <p className="text-muted-foreground">
-            Buy and sell crypto directly with other traders
+            Buy and sell crypto directly with Australian bank transfer
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -211,6 +181,10 @@ export default function P2PTrading() {
             <CheckCircle2 className="w-3 h-3 text-green-500" />
             Escrow Protected
           </Badge>
+          <Button onClick={() => setShowBankTransfer(true)} data-testid="button-bank-transfer">
+            <Building2 className="w-4 h-4 mr-2" />
+            Bank Transfer
+          </Button>
         </div>
       </div>
 
@@ -228,42 +202,234 @@ export default function P2PTrading() {
         </CardContent>
       </Card>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
-          <TabsList>
-            <TabsTrigger value="buy" data-testid="tab-buy">Buy</TabsTrigger>
-            <TabsTrigger value="sell" data-testid="tab-sell">Sell</TabsTrigger>
-          </TabsList>
-          
-          <div className="flex items-center gap-2">
-            <div className="relative max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+      <div className="grid lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              {orderType === "sell" ? (
+                <ArrowUpRight className="w-5 h-5 text-destructive" />
+              ) : (
+                <ArrowDownLeft className="w-5 h-5 text-green-500" />
+              )}
+              Create P2P Order
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Tabs value={orderType} onValueChange={(v) => setOrderType(v as "buy" | "sell")}>
+              <TabsList className="w-full">
+                <TabsTrigger value="buy" className="flex-1" data-testid="tab-buy">
+                  <ArrowDownLeft className="w-4 h-4 mr-2" />
+                  Buy Crypto
+                </TabsTrigger>
+                <TabsTrigger value="sell" className="flex-1" data-testid="tab-sell">
+                  <ArrowUpRight className="w-4 h-4 mr-2" />
+                  Sell Crypto
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <div className="space-y-2">
+              <Label>Cryptocurrency</Label>
+              <Select value={cryptoCurrency} onValueChange={setCryptoCurrency}>
+                <SelectTrigger data-testid="select-crypto">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="BTC">Bitcoin (BTC)</SelectItem>
+                  <SelectItem value="ETH">Ethereum (ETH)</SelectItem>
+                  <SelectItem value="LTC">Litecoin (LTC)</SelectItem>
+                  <SelectItem value="XRP">Ripple (XRP)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Amount ({cryptoCurrency})</Label>
               <Input
-                placeholder="Search traders..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9"
-                data-testid="input-search-p2p"
+                type="number"
+                step="0.0001"
+                placeholder="0.00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                data-testid="input-amount"
+              />
+              {amount && (
+                <p className="text-sm text-muted-foreground">
+                  Approx. ${(Number(amount) * getCurrentPrice(cryptoCurrency)).toLocaleString()} AUD
+                </p>
+              )}
+            </div>
+
+            <Button
+              className="w-full"
+              onClick={handleCreateOrder}
+              disabled={createOrderMutation.isPending}
+              data-testid="button-create-order"
+            >
+              {createOrderMutation.isPending ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : null}
+              Create {orderType === "buy" ? "Buy" : "Sell"} Order
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Search className="w-5 h-5" />
+              Active Orders
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {ordersLoading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+            ) : activeOrders.length === 0 ? (
+              <div className="text-center py-8">
+                <Search className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
+                <p className="text-muted-foreground">No active orders</p>
+                <p className="text-sm text-muted-foreground">Create an order to start trading</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {activeOrders.map((order) => (
+                  <div key={order.id} className="p-4 rounded-lg bg-muted/50 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {getCryptoIcon(order.cryptoCurrency)}
+                        <span className="font-medium">
+                          {order.type === "buy" ? "Buying" : "Selling"} {order.amount} {order.cryptoCurrency}
+                        </span>
+                      </div>
+                      <Badge variant="secondary" className="animate-pulse">
+                        <Search className="w-3 h-3 mr-1" />
+                        Looking for {order.type === "buy" ? "seller" : "buyer"}...
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-sm text-muted-foreground">
+                      <span>Total: ${Number(order.totalAud).toLocaleString()} AUD</span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => cancelOrderMutation.mutate(order.id)}
+                        disabled={cancelOrderMutation.isPending}
+                        data-testid={`button-cancel-order-${order.id}`}
+                      >
+                        <X className="w-4 h-4 mr-1" />
+                        Cancel
+                      </Button>
+                    </div>
+                    <div className="text-xs text-muted-foreground flex items-center gap-1">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Searching for matching traders...
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Dialog open={showBankTransfer} onOpenChange={setShowBankTransfer}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Building2 className="w-5 h-5" />
+              Transfer to Australian Bank Account
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Bank Name</Label>
+              <Select value={bankName} onValueChange={setBankName}>
+                <SelectTrigger data-testid="select-bank">
+                  <SelectValue placeholder="Select your bank" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Commonwealth Bank">Commonwealth Bank</SelectItem>
+                  <SelectItem value="Westpac">Westpac</SelectItem>
+                  <SelectItem value="ANZ">ANZ</SelectItem>
+                  <SelectItem value="NAB">NAB</SelectItem>
+                  <SelectItem value="Bendigo Bank">Bendigo Bank</SelectItem>
+                  <SelectItem value="Bank of Queensland">Bank of Queensland</SelectItem>
+                  <SelectItem value="Suncorp">Suncorp</SelectItem>
+                  <SelectItem value="Macquarie Bank">Macquarie Bank</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Account Name</Label>
+              <Input
+                placeholder="Enter account holder name"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                data-testid="input-account-name"
               />
             </div>
-            <Button variant="outline" size="icon">
-              <Filter className="w-4 h-4" />
-            </Button>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>BSB</Label>
+                <Input
+                  placeholder="XXX-XXX"
+                  value={bsb}
+                  onChange={(e) => setBsb(formatBsb(e.target.value))}
+                  maxLength={7}
+                  data-testid="input-bsb"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Account Number</Label>
+                <Input
+                  placeholder="Account number"
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                  data-testid="input-account-number"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Amount (AUD)</Label>
+              <Input
+                type="number"
+                placeholder="0.00"
+                value={amountAud}
+                onChange={(e) => setAmountAud(e.target.value)}
+                data-testid="input-amount-aud"
+              />
+              {amountAud && getCurrentPrice("BTC") > 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Approx. {(Number(amountAud) / getCurrentPrice("BTC")).toFixed(8)} BTC
+                </p>
+              )}
+            </div>
           </div>
-        </div>
 
-        <TabsContent value="buy" className="space-y-4">
-          {mockBuyOffers.map((offer) => (
-            <OfferCard key={offer.id} offer={offer} type="buy" />
-          ))}
-        </TabsContent>
-
-        <TabsContent value="sell" className="space-y-4">
-          {mockSellOffers.map((offer) => (
-            <OfferCard key={offer.id} offer={offer} type="sell" />
-          ))}
-        </TabsContent>
-      </Tabs>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowBankTransfer(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleBankTransfer}
+              disabled={bankTransferMutation.isPending}
+              data-testid="button-submit-transfer"
+            >
+              {bankTransferMutation.isPending ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 mr-2" />
+              )}
+              Initiate Transfer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

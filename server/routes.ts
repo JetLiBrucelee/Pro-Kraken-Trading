@@ -1,14 +1,17 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
+import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import session from "express-session";
-import MemoryStore from "memorystore";
+import connectPgSimple from "connect-pg-simple";
 import bcrypt from "bcrypt";
+import { pool } from "./db";
 import type { CryptoPrice } from "@shared/schema";
 
 declare module "express-session" {
   interface SessionData {
     userId?: string;
+    lastActivity?: number;
   }
 }
 
@@ -16,9 +19,12 @@ if (!process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET environment variable is required");
 }
 const SESSION_SECRET = process.env.SESSION_SECRET;
+const SESSION_TIMEOUT = 20 * 60 * 1000;
 
 let cachedPrices: CryptoPrice[] = [];
 let lastPriceUpdate = 0;
+
+const connectedClients: Map<string, WebSocket[]> = new Map();
 
 async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
   const now = Date.now();
@@ -83,6 +89,10 @@ async function fetchCryptoPrices(): Promise<CryptoPrice[]> {
   return cachedPrices;
 }
 
+function generateAccessCode(): string {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
 async function comparePassword(plainPassword: string, hashedPassword: string): Promise<boolean> {
   try {
     return await bcrypt.compare(plainPassword, hashedPassword);
@@ -91,10 +101,42 @@ async function comparePassword(plainPassword: string, hashedPassword: string): P
   }
 }
 
+function broadcastToUser(userId: string, message: object) {
+  const clients = connectedClients.get(userId) || [];
+  const messageStr = JSON.stringify(message);
+  clients.forEach(ws => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(messageStr);
+    }
+  });
+}
+
+function broadcastToAll(message: object) {
+  const messageStr = JSON.stringify(message);
+  connectedClients.forEach((clients) => {
+    clients.forEach(ws => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(messageStr);
+      }
+    });
+  });
+}
+
 function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Unauthorized" });
   }
+  
+  const now = Date.now();
+  if (req.session.lastActivity && (now - req.session.lastActivity) > SESSION_TIMEOUT) {
+    req.session.destroy((err) => {
+      return res.status(401).json({ message: "Session expired due to inactivity" });
+    });
+    return;
+  }
+  
+  req.session.lastActivity = now;
+  storage.updateUserActivity(req.session.userId);
   next();
 }
 
@@ -102,6 +144,16 @@ async function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Unauthorized" });
   }
+  
+  const now = Date.now();
+  if (req.session.lastActivity && (now - req.session.lastActivity) > SESSION_TIMEOUT) {
+    req.session.destroy((err) => {
+      return res.status(401).json({ message: "Session expired due to inactivity" });
+    });
+    return;
+  }
+  
+  req.session.lastActivity = now;
   
   const user = await storage.getUser(req.session.userId);
   if (!user || user.role !== "admin") {
@@ -115,16 +167,20 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  const SessionStore = MemoryStore(session);
+  await storage.seedDatabase();
+  
+  const PgSession = connectPgSimple(session);
   
   app.use(
     session({
+      store: new PgSession({
+        pool: pool,
+        tableName: "session",
+        createTableIfMissing: true,
+      }),
       secret: SESSION_SECRET,
       resave: false,
       saveUninitialized: false,
-      store: new SessionStore({
-        checkPeriod: 86400000,
-      }),
       cookie: {
         secure: false,
         httpOnly: true,
@@ -133,9 +189,41 @@ export async function registerRoutes(
     })
   );
 
+  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+  
+  wss.on("connection", (ws, req) => {
+    let userId: string | null = null;
+    
+    ws.on("message", (data) => {
+      try {
+        const message = JSON.parse(data.toString());
+        if (message.type === "auth" && message.userId) {
+          userId = message.userId as string;
+          const existing = connectedClients.get(userId) || [];
+          existing.push(ws);
+          connectedClients.set(userId, existing);
+        }
+      } catch (e) {
+        console.error("WebSocket message error:", e);
+      }
+    });
+    
+    ws.on("close", () => {
+      if (userId !== null) {
+        const existing = connectedClients.get(userId) || [];
+        const filtered = existing.filter(client => client !== ws);
+        if (filtered.length === 0) {
+          connectedClients.delete(userId);
+        } else {
+          connectedClients.set(userId, filtered);
+        }
+      }
+    });
+  });
+
   app.post("/api/auth/login", async (req, res) => {
     try {
-      const { email, password } = req.body;
+      const { email, password, accessCode } = req.body;
       
       if (!email || !password) {
         return res.status(400).json({ message: "Email and password are required" });
@@ -153,7 +241,31 @@ export async function registerRoutes(
         return res.status(401).json({ message: "Invalid email or password" });
       }
       
+      if (user.requiresAccessCode && user.role !== "admin") {
+        if (!accessCode) {
+          return res.status(401).json({ message: "Access code required", requiresAccessCode: true });
+        }
+        
+        const code = await storage.getAccessCode(accessCode);
+        
+        if (!code) {
+          return res.status(401).json({ message: "Invalid or expired access code" });
+        }
+        
+        if (code.userId !== user.id) {
+          return res.status(401).json({ message: "Access code not valid for this user" });
+        }
+        
+        if (new Date() > code.expiresAt) {
+          return res.status(401).json({ message: "Access code has expired" });
+        }
+        
+        await storage.markAccessCodeUsed(code.id);
+      }
+      
       req.session.userId = user.id;
+      req.session.lastActivity = Date.now();
+      await storage.updateUserActivity(user.id);
       
       const { password: _, ...safeUser } = user;
       res.json({ user: safeUser });
@@ -177,14 +289,31 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Not authenticated" });
     }
     
+    const now = Date.now();
+    if (req.session.lastActivity && (now - req.session.lastActivity) > SESSION_TIMEOUT) {
+      req.session.destroy((err) => {
+        return res.status(401).json({ message: "Session expired due to inactivity" });
+      });
+      return;
+    }
+    
+    req.session.lastActivity = now;
+    
     const user = await storage.getUser(req.session.userId);
     
     if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
     
+    await storage.updateUserActivity(user.id);
+    
     const { password: _, ...safeUser } = user;
     res.json({ user: safeUser });
+  });
+
+  app.post("/api/auth/heartbeat", requireAuth, async (req, res) => {
+    req.session.lastActivity = Date.now();
+    res.json({ success: true });
   });
 
   app.get("/api/prices", async (req, res) => {
@@ -224,13 +353,114 @@ export async function registerRoutes(
         amount: String(amount),
         currency,
         status: "pending",
-        date: new Date(),
         metadata: { address, network, cryptoCurrency: currency },
       });
       
       res.json({ transaction });
     } catch (error) {
       res.status(500).json({ message: "Failed to create transaction" });
+    }
+  });
+
+  app.post("/api/p2p/order", requireAuth, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const { type, cryptoCurrency, amount, pricePerUnit, totalAud } = req.body;
+      
+      if (!type || !cryptoCurrency || !amount || !pricePerUnit || !totalAud) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      
+      const order = await storage.createP2pOrder({
+        userId,
+        type,
+        cryptoCurrency,
+        amount: String(amount),
+        pricePerUnit: String(pricePerUnit),
+        totalAud: String(totalAud),
+        status: "searching",
+      });
+      
+      res.json({ order });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to create P2P order" });
+    }
+  });
+
+  app.get("/api/p2p/orders", requireAuth, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const orders = await storage.getP2pOrders(userId);
+      res.json(orders);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch P2P orders" });
+    }
+  });
+
+  app.post("/api/p2p/order/:id/cancel", requireAuth, async (req, res) => {
+    try {
+      const { id } = req.params;
+      const order = await storage.updateP2pOrderStatus(id, "cancelled");
+      res.json({ order });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to cancel order" });
+    }
+  });
+
+  app.post("/api/bank-transfer", requireAuth, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const { bankName, accountName, bsb, accountNumber, amountAud, amountBtc, p2pOrderId } = req.body;
+      
+      if (!bankName || !accountName || !bsb || !accountNumber || !amountAud) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+      
+      const bsbClean = bsb.replace("-", "");
+      if (!/^\d{6}$/.test(bsbClean)) {
+        return res.status(400).json({ message: "Invalid BSB format" });
+      }
+      
+      if (!/^\d{6,10}$/.test(accountNumber)) {
+        return res.status(400).json({ message: "Invalid account number format" });
+      }
+      
+      const transfer = await storage.createBankTransfer({
+        userId,
+        p2pOrderId: p2pOrderId || null,
+        bankName,
+        accountName,
+        bsb: bsbClean,
+        accountNumber,
+        amountAud: String(amountAud),
+        amountBtc: amountBtc ? String(amountBtc) : null,
+        status: "pending",
+      });
+      
+      await storage.createTransaction({
+        userId,
+        type: "withdrawal",
+        source: `Bank Transfer to ${bankName}`,
+        amount: String(amountAud),
+        currency: "AUD",
+        status: "pending",
+        metadata: { bankTransferId: transfer.id, accountName, bsb: bsbClean, accountNumber },
+      });
+      
+      res.json({ transfer });
+    } catch (error) {
+      console.error("Bank transfer error:", error);
+      res.status(500).json({ message: "Failed to create bank transfer" });
+    }
+  });
+
+  app.get("/api/bank-transfers", requireAuth, async (req, res) => {
+    try {
+      const userId = req.session.userId!;
+      const transfers = await storage.getBankTransfers(userId);
+      res.json(transfers);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch bank transfers" });
     }
   });
 
@@ -242,14 +472,24 @@ export async function registerRoutes(
         users.map(async (user) => {
           const balances = await storage.getBalances(user.id);
           const transactions = await storage.getTransactions(user.id);
+          const accessCodes = await storage.getAccessCodesByUser(user.id);
           const { password: _, ...safeUser } = user;
-          return { ...safeUser, balances, transactions };
+          return { ...safeUser, balances, transactions, accessCodes };
         })
       );
       
       res.json(usersWithData);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch users" });
+    }
+  });
+
+  app.get("/api/admin/treasury", requireAdmin, async (req, res) => {
+    try {
+      const treasury = await storage.getAllTreasury();
+      res.json(treasury);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch treasury" });
     }
   });
 
@@ -265,6 +505,14 @@ export async function registerRoutes(
       if (!user) {
         return res.status(404).json({ message: "User not found" });
       }
+      
+      const treasury = await storage.getTreasury(currency);
+      if (!treasury || Number(treasury.balance) < Number(amount)) {
+        return res.status(400).json({ message: "Insufficient treasury balance" });
+      }
+      
+      const newTreasuryBalance = String(Number(treasury.balance) - Number(amount));
+      await storage.updateTreasury(currency, newTreasuryBalance);
       
       const existingBalance = await storage.getBalance(userId, currency);
       
@@ -286,14 +534,64 @@ export async function registerRoutes(
         amount: String(amount),
         currency,
         status: type === "available" ? "completed" : "pending",
-        date: new Date(),
         metadata: { adminTopUp: true, balanceType: type },
       });
       
-      res.json({ balance: updatedBalance });
+      broadcastToUser(userId, { 
+        type: "balance_update", 
+        balance: updatedBalance 
+      });
+      
+      const updatedTreasury = await storage.getAllTreasury();
+      broadcastToAll({ type: "treasury_update", treasury: updatedTreasury });
+      
+      res.json({ balance: updatedBalance, treasury: updatedTreasury });
     } catch (error) {
       console.error("Top-up error:", error);
       res.status(500).json({ message: "Failed to top up balance" });
+    }
+  });
+
+  app.post("/api/admin/access-code/generate", requireAdmin, async (req, res) => {
+    try {
+      const { userId } = req.body;
+      const adminId = req.session.userId!;
+      
+      if (!userId) {
+        return res.status(400).json({ message: "User ID is required" });
+      }
+      
+      const user = await storage.getUser(userId);
+      if (!user) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      const code = generateAccessCode();
+      const expiresAt = new Date();
+      expiresAt.setHours(expiresAt.getHours() + 24);
+      
+      const accessCode = await storage.createAccessCode({
+        code,
+        userId,
+        createdBy: adminId,
+        expiresAt,
+        isUsed: false,
+      });
+      
+      res.json({ accessCode });
+    } catch (error) {
+      console.error("Generate access code error:", error);
+      res.status(500).json({ message: "Failed to generate access code" });
+    }
+  });
+
+  app.get("/api/admin/access-codes/:userId", requireAdmin, async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const codes = await storage.getAccessCodesByUser(userId);
+      res.json(codes);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch access codes" });
     }
   });
 
