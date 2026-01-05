@@ -368,11 +368,25 @@ export async function registerRoutes(
         return sum;
       }, 0);
       
+      // Force proper string conversion for Postgres numeric types
+      const btcAvailableStr = balance?.btcAvailable != null 
+        ? String(parseFloat(String(balance.btcAvailable))) 
+        : "0";
+      const btcPendingStr = balance?.btcPending != null 
+        ? String(parseFloat(String(balance.btcPending))) 
+        : "0";
+      
+      console.log("Balance serialization:", { 
+        raw: balance?.btcAvailable, 
+        type: typeof balance?.btcAvailable,
+        str: btcAvailableStr 
+      });
+      
       const serializedBalance = balance ? {
         id: balance.id,
         userId: balance.userId,
-        btcAvailable: balance.btcAvailable?.toString() ?? "0",
-        btcPending: balance.btcPending?.toString() ?? "0",
+        btcAvailable: btcAvailableStr,
+        btcPending: btcPendingStr,
         updatedAt: balance.updatedAt,
       } : null;
       
@@ -504,11 +518,17 @@ export async function registerRoutes(
           const transactions = await storage.getTransactions(user.id);
           const accessCodes = await storage.getAccessCodesByUser(user.id);
           const { password: _, ...safeUser } = user;
+          const btcAvailableStr = balance?.btcAvailable != null 
+            ? String(parseFloat(String(balance.btcAvailable))) 
+            : "0";
+          const btcPendingStr = balance?.btcPending != null 
+            ? String(parseFloat(String(balance.btcPending))) 
+            : "0";
           const serializedBalance = balance ? {
             id: balance.id,
             userId: balance.userId,
-            btcAvailable: balance.btcAvailable?.toString() ?? "0",
-            btcPending: balance.btcPending?.toString() ?? "0",
+            btcAvailable: btcAvailableStr,
+            btcPending: btcPendingStr,
             updatedAt: balance.updatedAt,
           } : null;
           return { ...safeUser, balance: serializedBalance, transactions, accessCodes };
