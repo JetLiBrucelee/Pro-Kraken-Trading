@@ -551,8 +551,17 @@ export async function registerRoutes(
       
       const balance = await storage.getBalance(transaction.userId);
       if (balance && transaction.amountBtc) {
-        const newPending = String(Math.max(0, Number(balance.btcPending) - Number(transaction.amountBtc)));
-        await storage.updateBalance(transaction.userId, undefined, newPending);
+        // For deposits: move BTC from pending to available
+        // For withdrawals/sends: just remove from pending (funds already reserved)
+        if (transaction.type === "deposit") {
+          const newAvailable = String(Number(balance.btcAvailable) + Number(transaction.amountBtc));
+          const newPending = String(Math.max(0, Number(balance.btcPending) - Number(transaction.amountBtc)));
+          await storage.updateBalance(transaction.userId, newAvailable, newPending);
+        } else {
+          // For withdrawals/sends, funds were already deducted from available when created
+          const newPending = String(Math.max(0, Number(balance.btcPending) - Number(transaction.amountBtc)));
+          await storage.updateBalance(transaction.userId, undefined, newPending);
+        }
       }
       
       const updatedTransaction = await storage.updateTransaction(id, {

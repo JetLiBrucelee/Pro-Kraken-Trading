@@ -25,7 +25,7 @@ import {
   LogOut,
   ArrowUpDown,
 } from "lucide-react";
-import { SiBitcoin } from "react-icons/si";
+import logoImage from "../assets/logo.png";
 
 const userNavItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
@@ -68,9 +68,11 @@ export function AppSidebar() {
       <SidebarHeader className="p-4">
         <Link href={isAdmin ? "/admin" : "/dashboard"}>
           <div className="flex items-center gap-3 cursor-pointer" data-testid="link-home">
-            <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
-              <SiBitcoin className="w-5 h-5 text-primary-foreground" />
-            </div>
+            <img 
+              src={logoImage} 
+              alt="Pro Kraken" 
+              className="w-10 h-10 rounded-lg object-cover"
+            />
             <div>
               <h1 className="text-lg font-bold text-sidebar-foreground">Pro Kraken</h1>
               <p className="text-xs text-sidebar-foreground/70">Trading Platform</p>
