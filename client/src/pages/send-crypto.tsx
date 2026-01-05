@@ -25,6 +25,22 @@ import {
 import { SiBitcoin } from "react-icons/si";
 import type { Balance } from "@shared/schema";
 
+// Helper to safely parse numeric values from API (handles strings, numbers, and Drizzle objects)
+function parseNumericValue(value: unknown): number {
+  if (value == null) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const num = parseFloat(value);
+    return isNaN(num) ? 0 : num;
+  }
+  // Handle Drizzle numeric objects like {n: "15.23", scale: 8}
+  if (typeof value === 'object' && 'n' in value) {
+    const num = parseFloat(String((value as { n: string }).n));
+    return isNaN(num) ? 0 : num;
+  }
+  return 0;
+}
+
 const walletSendSchema = z.object({
   walletAddress: z.string().min(26, "Invalid wallet address").max(62, "Invalid wallet address"),
   amountBtc: z.string().min(1, "Amount is required").refine(
@@ -62,7 +78,7 @@ export default function SendCrypto() {
     queryKey: ["/api/user/data"],
   });
 
-  const btcAvailable = Number(userData?.balance?.btcAvailable || 0);
+  const btcAvailable = parseNumericValue(userData?.balance?.btcAvailable);
   const btcPrice = userData?.btcPrice || 155000;
 
   const walletForm = useForm<WalletSendInput>({

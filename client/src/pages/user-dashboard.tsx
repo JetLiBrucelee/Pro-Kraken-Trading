@@ -20,6 +20,22 @@ import { SiBitcoin, SiEthereum, SiRipple, SiLitecoin } from "react-icons/si";
 import { Link } from "wouter";
 import type { Transaction, Balance } from "@shared/schema";
 
+// Helper to safely parse numeric values from API (handles strings, numbers, and Drizzle objects)
+function parseNumericValue(value: unknown): number {
+  if (value == null) return 0;
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const num = parseFloat(value);
+    return isNaN(num) ? 0 : num;
+  }
+  // Handle Drizzle numeric objects like {n: "15.23", scale: 8}
+  if (typeof value === 'object' && 'n' in value) {
+    const num = parseFloat(String((value as { n: string }).n));
+    return isNaN(num) ? 0 : num;
+  }
+  return 0;
+}
+
 const cryptoIcons: Record<string, React.ComponentType<{ className?: string }>> = {
   BTC: SiBitcoin,
   ETH: SiEthereum,
@@ -54,8 +70,8 @@ interface BalanceCardProps {
 }
 
 function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableAudAmount }: BalanceCardProps) {
-  const btcAvailable = Number(balance?.btcAvailable || 0);
-  const btcPending = Number(balance?.btcPending || 0);
+  const btcAvailable = parseNumericValue(balance?.btcAvailable);
+  const btcPending = parseNumericValue(balance?.btcPending);
   const totalBtc = btcAvailable + btcPending;
   
   // Use fixed AUD amounts from transactions, not live price conversion
