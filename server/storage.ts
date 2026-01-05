@@ -18,6 +18,7 @@ export interface IStorage {
   createUser(user: InsertUser): Promise<User>;
   getAllUsers(): Promise<User[]>;
   updateUserActivity(userId: string): Promise<void>;
+  updateUser(userId: string, updates: Partial<User>): Promise<User | undefined>;
   
   getBalance(userId: string): Promise<Balance | undefined>;
   createBalance(balance: InsertBalance): Promise<Balance>;
@@ -75,6 +76,14 @@ export class DatabaseStorage implements IStorage {
 
   async updateUserActivity(userId: string): Promise<void> {
     await db.update(users).set({ lastActivity: new Date() }).where(eq(users.id, userId));
+  }
+
+  async updateUser(userId: string, updates: Partial<User>): Promise<User | undefined> {
+    const [user] = await db.update(users)
+      .set(updates)
+      .where(eq(users.id, userId))
+      .returning();
+    return user || undefined;
   }
 
   async getBalance(userId: string): Promise<Balance | undefined> {

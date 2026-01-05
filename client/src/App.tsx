@@ -120,14 +120,7 @@ function AdminRoutes() {
         <Switch>
           <Route path="/admin" component={AdminDashboard} />
           <Route path="/admin/users" component={AdminDashboard} />
-          <Route path="/admin/settings">
-            {() => (
-              <div className="p-6">
-                <h1 className="text-2xl font-bold">Settings</h1>
-                <p className="text-muted-foreground mt-2">Admin settings coming soon.</p>
-              </div>
-            )}
-          </Route>
+          <Route path="/admin/settings" component={AdminDashboard} />
           <Route component={NotFound} />
         </Switch>
       </DashboardLayout>

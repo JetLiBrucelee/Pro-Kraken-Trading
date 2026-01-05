@@ -756,8 +756,17 @@ function PendingTransactionRow({ tx, onRefresh }: { tx: PendingTransaction; onRe
 
 function SettingsPanel() {
   const { toast } = useToast();
+  const { user: authUser, refreshUser } = useAuth();
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [hasChanges, setHasChanges] = useState(false);
+  
+  // Profile state
+  const [profileName, setProfileName] = useState(authUser?.fullName || "");
+  const [profileEmail, setProfileEmail] = useState(authUser?.email || "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [hasProfileChanges, setHasProfileChanges] = useState(false);
 
   const { data: fetchedSettings, isLoading } = useQuery<Record<string, string>>({
     queryKey: ["/api/admin/settings"],
@@ -768,6 +777,13 @@ function SettingsPanel() {
       setSettings(fetchedSettings);
     }
   }, [fetchedSettings]);
+
+  useEffect(() => {
+    if (authUser) {
+      setProfileName(authUser.fullName);
+      setProfileEmail(authUser.email);
+    }
+  }, [authUser]);
 
   const saveMutation = useMutation({
     mutationFn: async (updates: Record<string, string>) => {
@@ -790,6 +806,49 @@ function SettingsPanel() {
     },
   });
 
+  const updateProfileMutation = useMutation({
+    mutationFn: async (data: { fullName?: string; email?: string }) => {
+      return apiRequest("PATCH", "/api/user/profile", data);
+    },
+    onSuccess: () => {
+      toast({
+        title: "Profile Updated",
+        description: "Your profile has been updated successfully",
+      });
+      setHasProfileChanges(false);
+      refreshUser();
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to update profile",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const changePasswordMutation = useMutation({
+    mutationFn: async (data: { currentPassword: string; newPassword: string }) => {
+      return apiRequest("POST", "/api/user/change-password", data);
+    },
+    onSuccess: () => {
+      toast({
+        title: "Password Changed",
+        description: "Your password has been updated successfully",
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message || "Failed to change password",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleChange = (key: string, value: string) => {
     setSettings(prev => ({ ...prev, [key]: value }));
     setHasChanges(true);
@@ -799,16 +858,182 @@ function SettingsPanel() {
     saveMutation.mutate(settings);
   };
 
+  const handleProfileSave = () => {
+    const updates: { fullName?: string; email?: string } = {};
+    if (profileName !== authUser?.fullName) updates.fullName = profileName;
+    if (profileEmail !== authUser?.email) updates.email = profileEmail;
+    
+    if (Object.keys(updates).length > 0) {
+      updateProfileMutation.mutate(updates);
+    }
+  };
+
+  const handlePasswordChange = () => {
+    if (newPassword !== confirmPassword) {
+      toast({
+        title: "Error",
+        description: "New passwords do not match",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (newPassword.length < 6) {
+      toast({
+        title: "Error",
+        description: "Password must be at least 6 characters",
+        variant: "destructive",
+      });
+      return;
+    }
+    changePasswordMutation.mutate({ currentPassword, newPassword });
+  };
+
+  const getInitials = (name: string) => {
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+  };
+
   if (isLoading) {
     return <Skeleton className="h-64" />;
   }
 
   return (
     <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Users className="w-5 h-5" />
+            Admin Profile
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="flex items-center gap-4">
+            <Avatar className="h-16 w-16">
+              <AvatarFallback className="bg-primary text-primary-foreground text-xl">
+                {getInitials(profileName || "Admin")}
+              </AvatarFallback>
+            </Avatar>
+            <div>
+              <h3 className="text-lg font-semibold">{authUser?.fullName}</h3>
+              <p className="text-muted-foreground">{authUser?.email}</p>
+              <Badge className="mt-1 capitalize">{authUser?.role}</Badge>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Full Name</Label>
+              <Input
+                value={profileName}
+                onChange={(e) => {
+                  setProfileName(e.target.value);
+                  setHasProfileChanges(true);
+                }}
+                placeholder="Your full name"
+                data-testid="input-profile-name"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Email Address</Label>
+              <Input
+                type="email"
+                value={profileEmail}
+                onChange={(e) => {
+                  setProfileEmail(e.target.value);
+                  setHasProfileChanges(true);
+                }}
+                placeholder="your@email.com"
+                data-testid="input-profile-email"
+              />
+            </div>
+          </div>
+          
+          <div className="flex justify-end">
+            <Button
+              onClick={handleProfileSave}
+              disabled={!hasProfileChanges || updateProfileMutation.isPending}
+              data-testid="button-save-profile"
+            >
+              {updateProfileMutation.isPending ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4 mr-2" />
+              )}
+              Save Profile
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Key className="w-5 h-5" />
+            Change Password
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label>Current Password</Label>
+              <Input
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+                data-testid="input-current-password"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>New Password</Label>
+              <Input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                data-testid="input-new-password"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Confirm New Password</Label>
+              <Input
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                data-testid="input-confirm-password"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button
+              onClick={handlePasswordChange}
+              disabled={!currentPassword || !newPassword || !confirmPassword || changePasswordMutation.isPending}
+              variant="outline"
+              data-testid="button-change-password"
+            >
+              {changePasswordMutation.isPending ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Key className="w-4 h-4 mr-2" />
+              )}
+              Change Password
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Platform Settings</CardTitle>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Settings className="w-5 h-5" />
+              Platform Settings
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
@@ -844,7 +1069,10 @@ function SettingsPanel() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Withdrawal Settings</CardTitle>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <Wallet className="w-5 h-5" />
+              Withdrawal Settings
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
@@ -892,7 +1120,7 @@ function SettingsPanel() {
           ) : (
             <Save className="w-4 h-4 mr-2" />
           )}
-          Save Settings
+          Save Platform Settings
         </Button>
       </div>
     </div>
