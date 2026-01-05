@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
 import { 
   Wallet, 
   TrendingUp, 
@@ -32,6 +33,7 @@ interface UserData {
 export default function Wallets() {
   const [hideBalance, setHideBalance] = useState(false);
   const { user } = useAuth();
+  const { toast } = useToast();
   const { data: prices, isLoading: pricesLoading } = useCryptoPrices();
 
   const { data: userData, isLoading: userLoading, refetch } = useQuery<UserData>({
@@ -52,7 +54,25 @@ export default function Wallets() {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === "balance_update" || data.type === "transaction_approved" || data.type === "transaction_rejected") {
+        
+        if (data.type === "transaction_approved") {
+          toast({
+            title: "Transaction Approved",
+            description: "Your withdrawal has been approved and processed successfully.",
+          });
+          refetch();
+        }
+        
+        if (data.type === "transaction_rejected") {
+          toast({
+            title: "Transaction Rejected",
+            description: data.reason || "Your withdrawal was rejected. Your balance has been restored.",
+            variant: "destructive",
+          });
+          refetch();
+        }
+        
+        if (data.type === "balance_update") {
           refetch();
         }
       } catch (e) {
@@ -63,7 +83,7 @@ export default function Wallets() {
     return () => {
       ws.close();
     };
-  }, [refetch, user?.id]);
+  }, [refetch, user?.id, toast]);
 
   const btcBalance = userData?.balance;
   const btcAvailable = Number(btcBalance?.btcAvailable || 0);

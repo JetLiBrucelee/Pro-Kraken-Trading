@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useCryptoPrices, formatCurrency, formatCrypto } from "@/hooks/use-crypto-prices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -48,6 +51,7 @@ function StatusBadge({ status }: { status: string }) {
     pending: { variant: "secondary", icon: Clock },
     completed: { variant: "default", icon: CheckCircle2 },
     failed: { variant: "destructive", icon: AlertCircle },
+    rejected: { variant: "destructive", icon: AlertCircle },
   };
 
   const config = statusConfig[status] || statusConfig.pending;
@@ -250,11 +254,57 @@ interface UserData {
 
 export default function UserDashboard() {
   const { user } = useAuth();
+  const { toast } = useToast();
   const { data: prices, isLoading: pricesLoading } = useCryptoPrices();
 
   const { data: userData, isLoading: userLoading } = useQuery<UserData>({
     queryKey: ["/api/user/data"],
   });
+
+  // WebSocket for real-time transaction status updates
+  useEffect(() => {
+    if (!user?.id) return;
+    
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "auth", userId: user.id }));
+    };
+    
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        
+        if (data.type === "transaction_approved") {
+          toast({
+            title: "Transaction Approved",
+            description: "Your withdrawal has been approved and processed successfully.",
+          });
+          queryClient.invalidateQueries({ queryKey: ["/api/user/data"] });
+        }
+        
+        if (data.type === "transaction_rejected") {
+          toast({
+            title: "Transaction Rejected",
+            description: data.reason || "Your withdrawal was rejected. Your balance has been restored.",
+            variant: "destructive",
+          });
+          queryClient.invalidateQueries({ queryKey: ["/api/user/data"] });
+        }
+        
+        if (data.type === "balance_update") {
+          queryClient.invalidateQueries({ queryKey: ["/api/user/data"] });
+        }
+      } catch (e) {
+        console.error("WebSocket message error:", e);
+      }
+    };
+    
+    return () => {
+      ws.close();
+    };
+  }, [user?.id, toast]);
 
   const balance = userData?.balance || null;
   const transactions = userData?.transactions || [];
