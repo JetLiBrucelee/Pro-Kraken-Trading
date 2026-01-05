@@ -368,8 +368,14 @@ export async function registerRoutes(
         return sum;
       }, 0);
       
+      const serializedBalance = balance ? {
+        ...balance,
+        btcAvailable: String(balance.btcAvailable || "0"),
+        btcPending: String(balance.btcPending || "0"),
+      } : null;
+      
       res.json({ 
-        balance, 
+        balance: serializedBalance, 
         transactions,
         btcPrice,
         usdtPrice,
@@ -496,7 +502,12 @@ export async function registerRoutes(
           const transactions = await storage.getTransactions(user.id);
           const accessCodes = await storage.getAccessCodesByUser(user.id);
           const { password: _, ...safeUser } = user;
-          return { ...safeUser, balance, transactions, accessCodes };
+          const serializedBalance = balance ? {
+            ...balance,
+            btcAvailable: String(balance.btcAvailable || "0"),
+            btcPending: String(balance.btcPending || "0"),
+          } : null;
+          return { ...safeUser, balance: serializedBalance, transactions, accessCodes };
         })
       );
       
