@@ -376,12 +376,6 @@ export async function registerRoutes(
         ? String(parseFloat(String(balance.btcPending))) 
         : "0";
       
-      console.log("Balance serialization:", { 
-        raw: balance?.btcAvailable, 
-        type: typeof balance?.btcAvailable,
-        str: btcAvailableStr 
-      });
-      
       const serializedBalance = balance ? {
         id: balance.id,
         userId: balance.userId,
