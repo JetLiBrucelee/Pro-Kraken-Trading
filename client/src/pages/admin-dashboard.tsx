@@ -1123,7 +1123,79 @@ function SettingsPanel() {
           Save Platform Settings
         </Button>
       </div>
+
+      <DataFixCard toast={toast} />
     </div>
+  );
+}
+
+// Admin tool to fix Kelly-Ann's data on production
+function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
+  const [isFixing, setIsFixing] = useState(false);
+  const [isFixed, setIsFixed] = useState(false);
+
+  const handleFixData = async () => {
+    setIsFixing(true);
+    try {
+      const response = await apiRequest("POST", "/api/admin/fix-kelly-data", {});
+      const result = await response.json();
+      
+      toast({
+        title: "Data Fixed Successfully",
+        description: result.message || "Kelly-Ann's data has been corrected.",
+      });
+      setIsFixed(true);
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to fix data. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFixing(false);
+    }
+  };
+
+  return (
+    <Card className="border-yellow-500/50 bg-yellow-500/5 mt-6">
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-yellow-600">
+          <Settings className="w-5 h-5" />
+          Data Correction Tool
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Fix Kelly-Ann James's account data to show correct balance ($648,430 USD) and transactions.
+        </p>
+        <Button 
+          onClick={handleFixData}
+          disabled={isFixing || isFixed}
+          variant={isFixed ? "secondary" : "default"}
+          className={isFixed ? "bg-green-600 hover:bg-green-600" : ""}
+          data-testid="button-fix-kelly-data"
+        >
+          {isFixing ? (
+            <>
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              Fixing Data...
+            </>
+          ) : isFixed ? (
+            <>
+              <Check className="w-4 h-4 mr-2" />
+              Data Fixed
+            </>
+          ) : (
+            <>
+              <Settings className="w-4 h-4 mr-2" />
+              Fix Kelly-Ann's Data
+            </>
+          )}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 

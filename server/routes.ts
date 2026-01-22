@@ -883,5 +883,62 @@ export async function registerRoutes(
     }
   });
 
+  // Admin endpoint to fix Kelly-Ann's data (one-time fix for production)
+  app.post("/api/admin/fix-kelly-data", requireAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      // Get Kelly-Ann's user record
+      const kelly = await storage.getUserByEmail("cjatsspeedwaay@gmail.com");
+      if (!kelly) {
+        return res.status(404).json({ message: "User not found" });
+      }
+
+      // Use a database transaction to ensure atomicity
+      await client.query('BEGIN');
+
+      // Delete all existing transactions for Kelly
+      await client.query('DELETE FROM transactions WHERE user_id = $1', [kelly.id]);
+
+      // Create the correct Admin Top-up transaction
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Administrative Top-up', '648430.00', '7.613', 'USD', 'completed', NOW())`,
+        [kelly.id]
+      );
+
+      // Create the pending withdrawal transaction (date set to Jan 18, 2026)
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date, transfer_type, bank_details)
+         VALUES (gen_random_uuid(), $1, 'withdrawal', 'Bank: National Australia Bank - KELLY-ANN JAMES', '1446837.00', '10.12687669', 'AUD', 'pending', '2026-01-18 10:00:00', 'bank', $2)`,
+        [kelly.id, JSON.stringify({
+          bankName: "National Australia Bank",
+          accountName: "KELLY-ANN JAMES",
+          bsb: "082-356",
+          accountNumber: "****7892"
+        })]
+      );
+
+      // Fix the balance - user has 7.613 BTC available (the $648,430 USD top-up amount)
+      // btc_pending is 0 because there are no pending incoming deposits
+      await client.query(
+        'UPDATE balances SET btc_available = $1, btc_pending = $2, updated_at = NOW() WHERE user_id = $3',
+        ['7.613', '0', kelly.id]
+      );
+
+      await client.query('COMMIT');
+
+      res.json({ 
+        success: true, 
+        message: "Kelly-Ann's data has been fixed. Balance: $648,430 USD (7.613 BTC), 2 transactions." 
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Fix data error:", error);
+      res.status(500).json({ message: "Failed to fix data" });
+    } finally {
+      client.release();
+    }
+  });
+
   return httpServer;
 }
