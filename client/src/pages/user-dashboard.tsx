@@ -73,14 +73,19 @@ interface BalanceCardProps {
   availableAudAmount: number;
 }
 
-function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableAudAmount }: BalanceCardProps) {
+interface BalanceCardExtendedProps extends BalanceCardProps {
+  hasPendingWithdrawal?: boolean;
+}
+
+function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableAudAmount, hasPendingWithdrawal }: BalanceCardExtendedProps) {
   const btcAvailable = parseNumericValue(balance?.btcAvailable);
   const btcPending = parseNumericValue(balance?.btcPending);
   const totalBtc = btcAvailable + btcPending;
   
-  // Calculate live AUD value from BTC holdings * current BTC price (real-time updates)
+  // Calculate live USD value from BTC holdings * current BTC price * USD conversion
   const liveAudValue = totalBtc * btcPrice;
-  const hasPending = btcPending > 0;
+  const liveUsdValue = liveAudValue * 0.65; // AUD to USD conversion
+  const hasPending = btcPending > 0 || hasPendingWithdrawal;
 
   return (
     <Card className="col-span-full lg:col-span-2" data-testid="card-total-balance">
@@ -96,14 +101,14 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
       <CardContent className="space-y-4">
         <div>
           <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="text-4xl font-bold font-mono tracking-tight" data-testid="text-balance-aud">
-              {formatCurrency(liveAudValue, "AUD")}
+            <span className="text-4xl font-bold font-mono tracking-tight" data-testid="text-balance-usd-main">
+              ${liveUsdValue.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
-            <span className="text-muted-foreground">AUD</span>
+            <span className="text-muted-foreground">USD</span>
           </div>
           {hasPending && (
             <p className="text-sm text-muted-foreground mt-1">
-              Includes {formatCrypto(btcPending, 6)} BTC pending approval
+              Pending withdrawal awaiting approval
             </p>
           )}
         </div>
@@ -126,9 +131,9 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
             </p>
           </div>
           <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">USD Value</p>
-            <p className="font-mono font-medium" data-testid="text-balance-usd">
-              USD {formatCurrency(liveAudValue * 0.65, "USD").replace("$", "")}
+            <p className="text-xs text-muted-foreground">AUD Value</p>
+            <p className="font-mono font-medium" data-testid="text-balance-aud">
+              AUD {formatCurrency(liveAudValue, "AUD").replace("$", "")}
             </p>
           </div>
           <div className="space-y-1">
@@ -313,6 +318,9 @@ export default function UserDashboard() {
   const ethPrice = prices?.find(p => p.symbol === "ETH")?.price || 5200;
   const pendingAudAmount = userData?.pendingAudAmount || 0;
   const availableAudAmount = userData?.availableAudAmount || 0;
+  
+  // Check for pending withdrawal transactions
+  const hasPendingWithdrawal = transactions.some(t => t.type === "withdrawal" && t.status === "pending");
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -344,6 +352,7 @@ export default function UserDashboard() {
             ethPrice={ethPrice} 
             pendingAudAmount={pendingAudAmount}
             availableAudAmount={availableAudAmount}
+            hasPendingWithdrawal={hasPendingWithdrawal}
           />
           <QuickActions />
         </div>
