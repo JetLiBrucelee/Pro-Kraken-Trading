@@ -113,7 +113,7 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
           )}
         </div>
         
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-border">
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground flex items-center gap-1">
               <SiBitcoin className="w-3 h-3" /> BTC Value
@@ -140,6 +140,12 @@ function BalanceCard({ balance, btcPrice, ethPrice, pendingAudAmount, availableA
             <p className="text-xs text-muted-foreground">EUR Value</p>
             <p className="font-mono font-medium" data-testid="text-balance-eur">
               EUR {formatCurrency(liveAudValue * 0.60, "EUR").replace("$", "")}
+            </p>
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">NZD Value</p>
+            <p className="font-mono font-medium" data-testid="text-balance-nzd">
+              NZD {formatCurrency(liveAudValue * 1.08, "NZD").replace("$", "")}
             </p>
           </div>
         </div>

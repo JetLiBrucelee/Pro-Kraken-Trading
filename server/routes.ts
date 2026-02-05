@@ -883,6 +883,60 @@ export async function registerRoutes(
     }
   });
 
+  // Admin endpoint to create Barry Scott user
+  app.post("/api/admin/create-barry-scott", requireAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      // Check if Barry already exists
+      const existingBarry = await storage.getUserByEmail("barryscott.nz@kraken.fund");
+      if (existingBarry) {
+        return res.json({ success: true, message: "Barry Scott already exists" });
+      }
+
+      // Use a database transaction to ensure atomicity
+      await client.query('BEGIN');
+
+      // Create Barry Scott with hashed password
+      const passwordHash = await bcrypt.hash("Barry2025", 12);
+      
+      const userResult = await client.query(
+        `INSERT INTO users (id, email, password, full_name, role, requires_access_code)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false)
+         RETURNING id`,
+        ['barryscott.nz@kraken.fund', passwordHash, 'Barry Scott']
+      );
+      
+      const barryId = userResult.rows[0].id;
+
+      // Create balance: $800,000 USD = approximately 9.39 BTC at ~$85,200/BTC
+      await client.query(
+        `INSERT INTO balances (id, user_id, btc_available, btc_pending, updated_at)
+         VALUES (gen_random_uuid(), $1, '9.39', '0', NOW())`,
+        [barryId]
+      );
+
+      // Create initial deposit transaction
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - Papamoa, New Zealand', '800000.00', '9.39', 'USD', 'completed', NOW())`,
+        [barryId]
+      );
+
+      await client.query('COMMIT');
+
+      res.json({ 
+        success: true, 
+        message: "Barry Scott created successfully. Email: barryscott.nz@kraken.fund, Password: Barry2025, Balance: $800,000 USD (9.39 BTC)" 
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Create Barry error:", error);
+      res.status(500).json({ message: "Failed to create Barry Scott" });
+    } finally {
+      client.release();
+    }
+  });
+
   // Admin endpoint to fix Kelly-Ann's data (one-time fix for production)
   app.post("/api/admin/fix-kelly-data", requireAdmin, async (req, res) => {
     const client = await pool.connect();

@@ -43,7 +43,8 @@ import {
   Eye,
   Mail,
   Calendar,
-  TrendingUp
+  TrendingUp,
+  UserPlus
 } from "lucide-react";
 import { SiBitcoin } from "react-icons/si";
 import type { User, Balance, Transaction, AccessCode, AdminTreasury } from "@shared/schema";
@@ -1133,6 +1134,8 @@ function SettingsPanel() {
 function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] }) {
   const [isFixing, setIsFixing] = useState(false);
   const [isFixed, setIsFixed] = useState(false);
+  const [isCreatingBarry, setIsCreatingBarry] = useState(false);
+  const [isBarryCreated, setIsBarryCreated] = useState(false);
 
   const handleFixData = async () => {
     setIsFixing(true);
@@ -1158,42 +1161,98 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
     }
   };
 
+  const handleCreateBarry = async () => {
+    setIsCreatingBarry(true);
+    try {
+      const response = await apiRequest("POST", "/api/admin/create-barry-scott", {});
+      const result = await response.json();
+      
+      toast({
+        title: "User Created Successfully",
+        description: result.message || "Barry Scott has been created.",
+      });
+      setIsBarryCreated(true);
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to create user. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsCreatingBarry(false);
+    }
+  };
+
   return (
     <Card className="border-yellow-500/50 bg-yellow-500/5 mt-6">
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-yellow-600">
           <Settings className="w-5 h-5" />
-          Data Correction Tool
+          Admin Tools
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Fix Kelly-Ann James's account data to show correct balance ($648,430 USD) and transactions.
-        </p>
-        <Button 
-          onClick={handleFixData}
-          disabled={isFixing || isFixed}
-          variant={isFixed ? "secondary" : "default"}
-          className={isFixed ? "bg-green-600 hover:bg-green-600" : ""}
-          data-testid="button-fix-kelly-data"
-        >
-          {isFixing ? (
-            <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              Fixing Data...
-            </>
-          ) : isFixed ? (
-            <>
-              <Check className="w-4 h-4 mr-2" />
-              Data Fixed
-            </>
-          ) : (
-            <>
-              <Settings className="w-4 h-4 mr-2" />
-              Fix Kelly-Ann's Data
-            </>
-          )}
-        </Button>
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Data Correction</p>
+          <p className="text-sm text-muted-foreground">
+            Fix Kelly-Ann James's account data to show correct balance ($648,430 USD) and transactions.
+          </p>
+          <Button 
+            onClick={handleFixData}
+            disabled={isFixing || isFixed}
+            variant={isFixed ? "secondary" : "default"}
+            data-testid="button-fix-kelly-data"
+          >
+            {isFixing ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Fixing Data...
+              </>
+            ) : isFixed ? (
+              <>
+                <Check className="w-4 h-4 mr-2" />
+                Data Fixed
+              </>
+            ) : (
+              <>
+                <Settings className="w-4 h-4 mr-2" />
+                Fix Kelly-Ann's Data
+              </>
+            )}
+          </Button>
+        </div>
+
+        <div className="border-t pt-4 space-y-2">
+          <p className="text-sm font-medium">Create New User</p>
+          <p className="text-sm text-muted-foreground">
+            Create Barry Scott (Papamoa, New Zealand) with $800,000 USD balance.
+          </p>
+          <Button 
+            onClick={handleCreateBarry}
+            disabled={isCreatingBarry || isBarryCreated}
+            variant={isBarryCreated ? "secondary" : "default"}
+            data-testid="button-create-barry"
+          >
+            {isCreatingBarry ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Creating User...
+              </>
+            ) : isBarryCreated ? (
+              <>
+                <Check className="w-4 h-4 mr-2" />
+                Barry Scott Created
+              </>
+            ) : (
+              <>
+                <UserPlus className="w-4 h-4 mr-2" />
+                Create Barry Scott
+              </>
+            )}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
