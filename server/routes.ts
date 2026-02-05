@@ -1000,14 +1000,21 @@ export async function registerRoutes(
   app.post("/api/admin/fix-barry-data", requireAdmin, async (req, res) => {
     const client = await pool.connect();
     try {
-      // Get Barry's user record
-      const barry = await storage.getUserByEmail("barryscott.nz@kraken.fund");
-      if (!barry) {
-        return res.status(404).json({ message: "Barry Scott not found" });
-      }
-
       // Use a database transaction to ensure atomicity
       await client.query('BEGIN');
+
+      // Get Barry's user record within the same transaction
+      const userResult = await client.query(
+        'SELECT * FROM users WHERE email = $1',
+        ['barryscott.nz@kraken.fund']
+      );
+      
+      if (userResult.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ message: "Barry Scott not found" });
+      }
+      
+      const barry = userResult.rows[0];
 
       // Update Barry's country to NZ
       await client.query(
