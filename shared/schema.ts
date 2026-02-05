@@ -11,6 +11,7 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("user"),
   lastActivity: timestamp("last_activity"),
   requiresAccessCode: boolean("requires_access_code").notNull().default(true),
+  country: text("country").default("AU"), // AU = Australia, NZ = New Zealand
 });
 
 export const transactions = pgTable("transactions", {

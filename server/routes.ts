@@ -900,25 +900,25 @@ export async function registerRoutes(
       const passwordHash = await bcrypt.hash("Barry2025", 12);
       
       const userResult = await client.query(
-        `INSERT INTO users (id, email, password, full_name, role, requires_access_code)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false)
+        `INSERT INTO users (id, email, password, full_name, role, requires_access_code, country)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false, 'NZ')
          RETURNING id`,
         ['barryscott.nz@kraken.fund', passwordHash, 'Barry Scott']
       );
       
       const barryId = userResult.rows[0].id;
 
-      // Create balance: $800,000 USD = approximately 9.39 BTC at ~$85,200/BTC
+      // Create balance: $800,000 USD = 9.39 BTC at ~$85,200/BTC
       await client.query(
         `INSERT INTO balances (id, user_id, btc_available, btc_pending, updated_at)
          VALUES (gen_random_uuid(), $1, '9.39', '0', NOW())`,
         [barryId]
       );
 
-      // Create initial deposit transaction
+      // Create initial deposit transaction - date set to July 15, 2025
       await client.query(
         `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
-         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - Papamoa, New Zealand', '800000.00', '9.39', 'USD', 'completed', NOW())`,
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - Papamoa, New Zealand', '800000.00', '9.39', 'USD', 'completed', '2025-07-15 10:00:00')`,
         [barryId]
       );
 
