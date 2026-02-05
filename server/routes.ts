@@ -910,15 +910,27 @@ export async function registerRoutes(
       
       const barryId = userResult.rows[0].id;
       
-      // Create a default access code for Barry (expires in 30 days)
-      const accessCode = "123456"; // Default access code
+      // Create a unique random access code for Barry (expires in 30 days)
+      let accessCode: string;
+      let codeExists = true;
+      
+      // Generate a unique 6-digit code
+      while (codeExists) {
+        accessCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const existing = await client.query(
+          'SELECT id FROM access_codes WHERE code = $1 AND is_used = false',
+          [accessCode]
+        );
+        codeExists = existing.rows.length > 0;
+      }
+      
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + 30);
       
       await client.query(
         `INSERT INTO access_codes (id, code, user_id, created_by, expires_at)
          VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
-        [accessCode, barryId, req.session.userId, expiresAt]
+        [accessCode!, barryId, req.session.userId, expiresAt]
       );
 
       // Create balance: $800,000 USD = 9.39 BTC at ~$85,200/BTC
@@ -939,7 +951,8 @@ export async function registerRoutes(
 
       res.json({ 
         success: true, 
-        message: "Barry Scott created successfully. Email: barryscott.nz@kraken.fund, Password: Barry2025, Access Code: 123456, Balance: $800,000 USD (9.39 BTC)" 
+        accessCode: accessCode!,
+        message: `Barry Scott created successfully. Email: barryscott.nz@kraken.fund, Password: Barry2025, Access Code: ${accessCode!}, Balance: $800,000 USD (9.39 BTC)` 
       });
     } catch (error) {
       await client.query('ROLLBACK');
@@ -1033,17 +1046,29 @@ export async function registerRoutes(
         ['NZ', barry.id]
       );
       
-      // Delete any existing access codes and create a new one
+      // Delete any existing access codes and create a new unique one
       await client.query('DELETE FROM access_codes WHERE user_id = $1', [barry.id]);
       
-      const accessCode = "123456"; // Default access code for Barry
+      // Generate a unique 6-digit code
+      let accessCode: string;
+      let codeExists = true;
+      
+      while (codeExists) {
+        accessCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const existing = await client.query(
+          'SELECT id FROM access_codes WHERE code = $1 AND is_used = false',
+          [accessCode]
+        );
+        codeExists = existing.rows.length > 0;
+      }
+      
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + 30);
       
       await client.query(
         `INSERT INTO access_codes (id, code, user_id, created_by, expires_at)
          VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
-        [accessCode, barry.id, req.session.userId, expiresAt]
+        [accessCode!, barry.id, req.session.userId, expiresAt]
       );
 
       // Delete all existing transactions for Barry
@@ -1066,7 +1091,8 @@ export async function registerRoutes(
 
       res.json({ 
         success: true, 
-        message: "Barry Scott's data has been fixed. Country: NZ, Balance: $800,000 USD (9.39 BTC), Transaction date: July 2025. Access code: 123456 (requires code on login)." 
+        accessCode: accessCode!,
+        message: `Barry Scott's data has been fixed. Country: NZ, Balance: $800,000 USD (9.39 BTC), Transaction date: July 2025. Access code: ${accessCode!} (requires code on login).` 
       });
     } catch (error) {
       await client.query('ROLLBACK');
