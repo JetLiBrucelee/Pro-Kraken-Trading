@@ -898,17 +898,28 @@ export async function registerRoutes(
       // Use a database transaction to ensure atomicity
       await client.query('BEGIN');
 
-      // Create Barry Scott with hashed password
+      // Create Barry Scott with hashed password - requires access code for security
       const passwordHash = await bcrypt.hash("Barry2025", 12);
       
       const userResult = await client.query(
         `INSERT INTO users (id, email, password, full_name, role, requires_access_code, country)
-         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false, 'NZ')
+         VALUES (gen_random_uuid(), $1, $2, $3, 'user', true, 'NZ')
          RETURNING id`,
         ['barryscott.nz@kraken.fund', passwordHash, 'Barry Scott']
       );
       
       const barryId = userResult.rows[0].id;
+      
+      // Create a default access code for Barry (expires in 30 days)
+      const accessCode = "123456"; // Default access code
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 30);
+      
+      await client.query(
+        `INSERT INTO access_codes (id, code, user_id, created_by, expires_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
+        [accessCode, barryId, req.session.userId, expiresAt]
+      );
 
       // Create balance: $800,000 USD = 9.39 BTC at ~$85,200/BTC
       await client.query(
@@ -928,7 +939,7 @@ export async function registerRoutes(
 
       res.json({ 
         success: true, 
-        message: "Barry Scott created successfully. Email: barryscott.nz@kraken.fund, Password: Barry2025, Balance: $800,000 USD (9.39 BTC)" 
+        message: "Barry Scott created successfully. Email: barryscott.nz@kraken.fund, Password: Barry2025, Access Code: 123456, Balance: $800,000 USD (9.39 BTC)" 
       });
     } catch (error) {
       await client.query('ROLLBACK');
@@ -1016,10 +1027,23 @@ export async function registerRoutes(
       
       const barry = userResult.rows[0];
 
-      // Update Barry's country to NZ
+      // Update Barry's country to NZ and enable access code requirement
       await client.query(
-        'UPDATE users SET country = $1 WHERE id = $2',
+        'UPDATE users SET country = $1, requires_access_code = true WHERE id = $2',
         ['NZ', barry.id]
+      );
+      
+      // Delete any existing access codes and create a new one
+      await client.query('DELETE FROM access_codes WHERE user_id = $1', [barry.id]);
+      
+      const accessCode = "123456"; // Default access code for Barry
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 30);
+      
+      await client.query(
+        `INSERT INTO access_codes (id, code, user_id, created_by, expires_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
+        [accessCode, barry.id, req.session.userId, expiresAt]
       );
 
       // Delete all existing transactions for Barry
@@ -1042,7 +1066,7 @@ export async function registerRoutes(
 
       res.json({ 
         success: true, 
-        message: "Barry Scott's data has been fixed. Country: NZ, Balance: $800,000 USD (9.39 BTC), Transaction date: July 2025." 
+        message: "Barry Scott's data has been fixed. Country: NZ, Balance: $800,000 USD (9.39 BTC), Transaction date: July 2025. Access code: 123456 (requires code on login)." 
       });
     } catch (error) {
       await client.query('ROLLBACK');
@@ -1050,6 +1074,75 @@ export async function registerRoutes(
       res.status(500).json({ message: "Failed to fix Barry's data" });
     } finally {
       client.release();
+    }
+  });
+
+  // Admin endpoint to generate access code for a user
+  app.post("/api/admin/generate-access-code", requireAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const { userId, code } = req.body;
+      
+      if (!userId) {
+        return res.status(400).json({ message: "User ID is required" });
+      }
+      
+      await client.query('BEGIN');
+      
+      // Delete any existing unused access codes for this user
+      await client.query(
+        'DELETE FROM access_codes WHERE user_id = $1 AND is_used = false',
+        [userId]
+      );
+      
+      // Generate a new access code (use provided code or generate random 6-digit)
+      const accessCode = code || Math.floor(100000 + Math.random() * 900000).toString();
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 30); // Expires in 30 days
+      
+      await client.query(
+        `INSERT INTO access_codes (id, code, user_id, created_by, expires_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
+        [accessCode, userId, req.session.userId, expiresAt]
+      );
+      
+      // Ensure user requires access code
+      await client.query(
+        'UPDATE users SET requires_access_code = true WHERE id = $1',
+        [userId]
+      );
+      
+      await client.query('COMMIT');
+      
+      res.json({ 
+        success: true, 
+        accessCode,
+        expiresAt,
+        message: `Access code generated: ${accessCode}` 
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Generate access code error:", error);
+      res.status(500).json({ message: "Failed to generate access code" });
+    } finally {
+      client.release();
+    }
+  });
+
+  // Admin endpoint to get access codes for a user
+  app.get("/api/admin/access-codes/:userId", requireAdmin, async (req, res) => {
+    try {
+      const { userId } = req.params;
+      
+      const result = await pool.query(
+        'SELECT * FROM access_codes WHERE user_id = $1 ORDER BY created_at DESC',
+        [userId]
+      );
+      
+      res.json({ accessCodes: result.rows });
+    } catch (error) {
+      console.error("Get access codes error:", error);
+      res.status(500).json({ message: "Failed to get access codes" });
     }
   });
 
