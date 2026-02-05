@@ -1136,6 +1136,8 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
   const [isFixed, setIsFixed] = useState(false);
   const [isCreatingBarry, setIsCreatingBarry] = useState(false);
   const [isBarryCreated, setIsBarryCreated] = useState(false);
+  const [isFixingBarry, setIsFixingBarry] = useState(false);
+  const [isBarryFixed, setIsBarryFixed] = useState(false);
 
   const handleFixData = async () => {
     setIsFixing(true);
@@ -1182,6 +1184,30 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
       });
     } finally {
       setIsCreatingBarry(false);
+    }
+  };
+
+  const handleFixBarry = async () => {
+    setIsFixingBarry(true);
+    try {
+      const response = await apiRequest("POST", "/api/admin/fix-barry-data", {});
+      const result = await response.json();
+      
+      toast({
+        title: "Barry's Data Fixed",
+        description: result.message || "Barry Scott's data has been corrected.",
+      });
+      setIsBarryFixed(true);
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to fix Barry's data. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsFixingBarry(false);
     }
   };
 
@@ -1249,6 +1275,36 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
               <>
                 <UserPlus className="w-4 h-4 mr-2" />
                 Create Barry Scott
+              </>
+            )}
+          </Button>
+        </div>
+
+        <div className="border-t pt-4 space-y-2">
+          <p className="text-sm font-medium">Fix Barry Scott's Data</p>
+          <p className="text-sm text-muted-foreground">
+            Fix Barry's account: set country to NZ, transaction date to July 2025, balance to $800,000 USD.
+          </p>
+          <Button 
+            onClick={handleFixBarry}
+            disabled={isFixingBarry || isBarryFixed}
+            variant={isBarryFixed ? "secondary" : "default"}
+            data-testid="button-fix-barry-data"
+          >
+            {isFixingBarry ? (
+              <>
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                Fixing Data...
+              </>
+            ) : isBarryFixed ? (
+              <>
+                <Check className="w-4 h-4 mr-2" />
+                Barry's Data Fixed
+              </>
+            ) : (
+              <>
+                <Settings className="w-4 h-4 mr-2" />
+                Fix Barry's Data
               </>
             )}
           </Button>

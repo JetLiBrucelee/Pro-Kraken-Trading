@@ -356,6 +356,7 @@ export async function registerRoutes(
   app.get("/api/user/data", requireAuth, async (req, res) => {
     try {
       const userId = req.session.userId!;
+      const user = await storage.getUser(userId);
       const balance = await storage.getBalance(userId);
       const transactions = await storage.getTransactions(userId);
       const prices = await fetchCryptoPrices();
@@ -411,7 +412,8 @@ export async function registerRoutes(
         usdtPrice,
         btcToUsdt: btcPrice / usdtPrice,
         pendingAudAmount,
-        availableAudAmount
+        availableAudAmount,
+        country: user?.country || "AU"
       });
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch user data" });
@@ -989,6 +991,56 @@ export async function registerRoutes(
       await client.query('ROLLBACK');
       console.error("Fix data error:", error);
       res.status(500).json({ message: "Failed to fix data" });
+    } finally {
+      client.release();
+    }
+  });
+
+  // Admin endpoint to fix Barry Scott's data (update country, date, balance)
+  app.post("/api/admin/fix-barry-data", requireAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      // Get Barry's user record
+      const barry = await storage.getUserByEmail("barryscott.nz@kraken.fund");
+      if (!barry) {
+        return res.status(404).json({ message: "Barry Scott not found" });
+      }
+
+      // Use a database transaction to ensure atomicity
+      await client.query('BEGIN');
+
+      // Update Barry's country to NZ
+      await client.query(
+        'UPDATE users SET country = $1 WHERE id = $2',
+        ['NZ', barry.id]
+      );
+
+      // Delete all existing transactions for Barry
+      await client.query('DELETE FROM transactions WHERE user_id = $1', [barry.id]);
+
+      // Create the correct initial deposit transaction with July 2025 date
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - Papamoa, New Zealand', '800000.00', '9.39', 'USD', 'completed', '2025-07-15 10:00:00')`,
+        [barry.id]
+      );
+
+      // Fix the balance to 9.39 BTC ($800,000 USD at ~$85,200/BTC)
+      await client.query(
+        'UPDATE balances SET btc_available = $1, btc_pending = $2, updated_at = NOW() WHERE user_id = $3',
+        ['9.39', '0', barry.id]
+      );
+
+      await client.query('COMMIT');
+
+      res.json({ 
+        success: true, 
+        message: "Barry Scott's data has been fixed. Country: NZ, Balance: $800,000 USD (9.39 BTC), Transaction date: July 2025." 
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Fix Barry data error:", error);
+      res.status(500).json({ message: "Failed to fix Barry's data" });
     } finally {
       client.release();
     }

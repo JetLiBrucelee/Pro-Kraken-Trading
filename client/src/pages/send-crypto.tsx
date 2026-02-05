@@ -49,24 +49,39 @@ const walletSendSchema = z.object({
   ),
 });
 
-const bankSendSchema = z.object({
+// Australian bank schema with BSB
+const bankSendSchemaAU = z.object({
   bankName: z.string().min(1, "Bank name is required"),
   accountName: z.string().min(1, "Account name is required"),
   bsb: z.string().regex(/^\d{3}-?\d{3}$/, "BSB must be 6 digits (XXX-XXX format)"),
   accountNumber: z.string().regex(/^\d{6,10}$/, "Account number must be 6-10 digits"),
-  amountAud: z.string().min(1, "Amount is required").refine(
+  amountFiat: z.string().min(1, "Amount is required").refine(
+    (val) => !isNaN(Number(val)) && Number(val) > 0,
+    "Amount must be a positive number"
+  ),
+});
+
+// New Zealand bank schema with SWIFT code
+const bankSendSchemaNZ = z.object({
+  bankName: z.string().min(1, "Bank name is required"),
+  accountName: z.string().min(1, "Account name is required"),
+  swiftCode: z.string().min(8, "SWIFT code must be 8-11 characters").max(11, "SWIFT code must be 8-11 characters"),
+  accountNumber: z.string().min(6, "Account number is required").max(20, "Account number too long"),
+  amountFiat: z.string().min(1, "Amount is required").refine(
     (val) => !isNaN(Number(val)) && Number(val) > 0,
     "Amount must be a positive number"
   ),
 });
 
 type WalletSendInput = z.infer<typeof walletSendSchema>;
-type BankSendInput = z.infer<typeof bankSendSchema>;
+type BankSendInputAU = z.infer<typeof bankSendSchemaAU>;
+type BankSendInputNZ = z.infer<typeof bankSendSchemaNZ>;
 
 interface UserData {
   balance: Balance | null;
   btcPrice: number;
   btcToUsdt: number;
+  country?: string;
 }
 
 export default function SendCrypto() {
@@ -80,6 +95,11 @@ export default function SendCrypto() {
 
   const btcAvailable = parseNumericValue(userData?.balance?.btcAvailable);
   const btcPrice = userData?.btcPrice || 155000;
+  const userCountry = userData?.country || "AU";
+  const isNZ = userCountry === "NZ";
+  const currencyCode = isNZ ? "NZD" : "AUD";
+  // NZD to AUD conversion: 1 AUD = ~1.08 NZD
+  const fiatPrice = isNZ ? btcPrice * 1.08 : btcPrice;
 
   const walletForm = useForm<WalletSendInput>({
     resolver: zodResolver(walletSendSchema),
@@ -89,14 +109,25 @@ export default function SendCrypto() {
     },
   });
 
-  const bankForm = useForm<BankSendInput>({
-    resolver: zodResolver(bankSendSchema),
+  const bankFormAU = useForm<BankSendInputAU>({
+    resolver: zodResolver(bankSendSchemaAU),
     defaultValues: {
       bankName: "",
       accountName: "",
       bsb: "",
       accountNumber: "",
-      amountAud: "",
+      amountFiat: "",
+    },
+  });
+
+  const bankFormNZ = useForm<BankSendInputNZ>({
+    resolver: zodResolver(bankSendSchemaNZ),
+    defaultValues: {
+      bankName: "",
+      accountName: "",
+      swiftCode: "",
+      accountNumber: "",
+      amountFiat: "",
     },
   });
 
@@ -109,7 +140,8 @@ export default function SendCrypto() {
       queryClient.invalidateQueries({ queryKey: ["/api/user/data"] });
       setShowConfirmation(true);
       walletForm.reset();
-      bankForm.reset();
+      bankFormAU.reset();
+      bankFormNZ.reset();
     },
     onError: (error: Error) => {
       toast({
@@ -137,8 +169,8 @@ export default function SendCrypto() {
     });
   };
 
-  const handleBankSend = (data: BankSendInput) => {
-    const btcAmount = Number(data.amountAud) / btcPrice;
+  const handleBankSendAU = (data: BankSendInputAU) => {
+    const btcAmount = Number(data.amountFiat) / btcPrice;
     
     if (btcAmount > btcAvailable) {
       toast({
@@ -152,7 +184,8 @@ export default function SendCrypto() {
     sendMutation.mutate({
       transferType: "bank",
       amountBtc: btcAmount.toFixed(8),
-      amountAud: data.amountAud,
+      amountFiat: data.amountFiat,
+      currency: "AUD",
       bankDetails: {
         bankName: data.bankName,
         accountName: data.accountName,
@@ -162,8 +195,37 @@ export default function SendCrypto() {
     });
   };
 
-  const amountAud = bankForm.watch("amountAud");
-  const btcEquivalent = amountAud && !isNaN(Number(amountAud)) ? Number(amountAud) / btcPrice : 0;
+  const handleBankSendNZ = (data: BankSendInputNZ) => {
+    const btcAmount = Number(data.amountFiat) / fiatPrice;
+    
+    if (btcAmount > btcAvailable) {
+      toast({
+        title: "Insufficient Balance",
+        description: "You don't have enough BTC for this transaction",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    sendMutation.mutate({
+      transferType: "bank",
+      amountBtc: btcAmount.toFixed(8),
+      amountFiat: data.amountFiat,
+      currency: "NZD",
+      bankDetails: {
+        bankName: data.bankName,
+        accountName: data.accountName,
+        swiftCode: data.swiftCode,
+        accountNumber: data.accountNumber,
+      },
+    });
+  };
+
+  const amountFiatAU = bankFormAU.watch("amountFiat");
+  const amountFiatNZ = bankFormNZ.watch("amountFiat");
+  const btcEquivalent = isNZ 
+    ? (amountFiatNZ && !isNaN(Number(amountFiatNZ)) ? Number(amountFiatNZ) / fiatPrice : 0)
+    : (amountFiatAU && !isNaN(Number(amountFiatAU)) ? Number(amountFiatAU) / btcPrice : 0);
 
   if (showConfirmation) {
     return (
@@ -323,60 +385,24 @@ export default function SendCrypto() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Building2 className="w-5 h-5" />
-                Withdraw to Bank Account
+                Withdraw to Bank Account ({isNZ ? "New Zealand" : "Australia"})
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <Form {...bankForm}>
-                <form onSubmit={bankForm.handleSubmit(handleBankSend)} className="space-y-4">
-                  <FormField
-                    control={bankForm.control}
-                    name="bankName"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Bank Name</FormLabel>
-                        <FormControl>
-                          <Input 
-                            placeholder="e.g., Commonwealth Bank" 
-                            {...field}
-                            data-testid="input-bank-name"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={bankForm.control}
-                    name="accountName"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Account Holder Name</FormLabel>
-                        <FormControl>
-                          <Input 
-                            placeholder="Enter account holder name" 
-                            {...field}
-                            data-testid="input-account-name"
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <div className="grid grid-cols-2 gap-4">
+              {isNZ ? (
+                <Form {...bankFormNZ}>
+                  <form onSubmit={bankFormNZ.handleSubmit(handleBankSendNZ)} className="space-y-4">
                     <FormField
-                      control={bankForm.control}
-                      name="bsb"
+                      control={bankFormNZ.control}
+                      name="bankName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>BSB</FormLabel>
+                          <FormLabel>Bank Name</FormLabel>
                           <FormControl>
                             <Input 
-                              placeholder="XXX-XXX" 
+                              placeholder="e.g., ANZ New Zealand" 
                               {...field}
-                              data-testid="input-bsb"
+                              data-testid="input-bank-name"
                             />
                           </FormControl>
                           <FormMessage />
@@ -385,87 +411,265 @@ export default function SendCrypto() {
                     />
 
                     <FormField
-                      control={bankForm.control}
-                      name="accountNumber"
+                      control={bankFormNZ.control}
+                      name="accountName"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Account Number</FormLabel>
+                          <FormLabel>Account Holder Name</FormLabel>
                           <FormControl>
                             <Input 
-                              placeholder="XXXXXXXX" 
+                              placeholder="Enter account holder name" 
                               {...field}
-                              data-testid="input-account-number"
+                              data-testid="input-account-name"
                             />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
                       )}
                     />
-                  </div>
 
-                  <FormField
-                    control={bankForm.control}
-                    name="amountAud"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Amount (AUD)</FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <Input 
-                              type="number"
-                              step="0.01"
-                              placeholder="0.00" 
-                              {...field}
-                              data-testid="input-amount-aud"
-                            />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                              AUD
-                            </span>
-                          </div>
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={bankFormNZ.control}
+                        name="swiftCode"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>SWIFT Code</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="e.g., ANZBNZ22" 
+                                {...field}
+                                data-testid="input-swift-code"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-                  {btcEquivalent > 0 && (
-                    <div className="p-4 bg-muted/30 rounded-lg">
-                      <div className="flex items-center justify-between gap-4 mb-2">
-                        <span className="text-sm text-muted-foreground">BTC Equivalent</span>
-                        <span className="font-mono font-medium" data-testid="text-btc-equivalent">
-                          {formatCrypto(btcEquivalent, 8)} BTC
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-sm text-muted-foreground">Exchange Rate</span>
-                        <span className="text-sm">
-                          1 BTC = {formatCurrency(btcPrice, "AUD")}
-                        </span>
-                      </div>
-                      {btcEquivalent > btcAvailable && (
-                        <div className="flex items-center gap-2 text-red-500 mt-2">
-                          <AlertCircle className="w-4 h-4" />
-                          <span className="text-sm">Insufficient balance</span>
-                        </div>
-                      )}
+                      <FormField
+                        control={bankFormNZ.control}
+                        name="accountNumber"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Account Number</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="XX-XXXX-XXXXXXX-XX" 
+                                {...field}
+                                data-testid="input-account-number"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
                     </div>
-                  )}
 
-                  <Button 
-                    type="submit" 
-                    className="w-full" 
-                    disabled={sendMutation.isPending || btcEquivalent > btcAvailable}
-                    data-testid="button-send-bank"
-                  >
-                    {sendMutation.isPending ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <ArrowRight className="w-4 h-4 mr-2" />
+                    <FormField
+                      control={bankFormNZ.control}
+                      name="amountFiat"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Amount (NZD)</FormLabel>
+                          <FormControl>
+                            <div className="relative">
+                              <Input 
+                                type="number"
+                                step="0.01"
+                                placeholder="0.00" 
+                                {...field}
+                                data-testid="input-amount-nzd"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                                NZD
+                              </span>
+                            </div>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    {btcEquivalent > 0 && (
+                      <div className="p-4 bg-muted/30 rounded-lg">
+                        <div className="flex items-center justify-between gap-4 mb-2">
+                          <span className="text-sm text-muted-foreground">BTC Equivalent</span>
+                          <span className="font-mono font-medium" data-testid="text-btc-equivalent">
+                            {formatCrypto(btcEquivalent, 8)} BTC
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-muted-foreground">Exchange Rate</span>
+                          <span className="text-sm">
+                            1 BTC = {formatCurrency(fiatPrice, "NZD")}
+                          </span>
+                        </div>
+                        {btcEquivalent > btcAvailable && (
+                          <div className="flex items-center gap-2 text-red-500 mt-2">
+                            <AlertCircle className="w-4 h-4" />
+                            <span className="text-sm">Insufficient balance</span>
+                          </div>
+                        )}
+                      </div>
                     )}
-                    Withdraw to Bank
-                  </Button>
-                </form>
-              </Form>
+
+                    <Button 
+                      type="submit" 
+                      className="w-full" 
+                      disabled={sendMutation.isPending || btcEquivalent > btcAvailable}
+                      data-testid="button-send-bank"
+                    >
+                      {sendMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      ) : (
+                        <ArrowRight className="w-4 h-4 mr-2" />
+                      )}
+                      Withdraw to Bank
+                    </Button>
+                  </form>
+                </Form>
+              ) : (
+                <Form {...bankFormAU}>
+                  <form onSubmit={bankFormAU.handleSubmit(handleBankSendAU)} className="space-y-4">
+                    <FormField
+                      control={bankFormAU.control}
+                      name="bankName"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Bank Name</FormLabel>
+                          <FormControl>
+                            <Input 
+                              placeholder="e.g., Commonwealth Bank" 
+                              {...field}
+                              data-testid="input-bank-name"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={bankFormAU.control}
+                      name="accountName"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Account Holder Name</FormLabel>
+                          <FormControl>
+                            <Input 
+                              placeholder="Enter account holder name" 
+                              {...field}
+                              data-testid="input-account-name"
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <FormField
+                        control={bankFormAU.control}
+                        name="bsb"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>BSB</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="XXX-XXX" 
+                                {...field}
+                                data-testid="input-bsb"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <FormField
+                        control={bankFormAU.control}
+                        name="accountNumber"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Account Number</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="XXXXXXXX" 
+                                {...field}
+                                data-testid="input-account-number"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+
+                    <FormField
+                      control={bankFormAU.control}
+                      name="amountFiat"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Amount (AUD)</FormLabel>
+                          <FormControl>
+                            <div className="relative">
+                              <Input 
+                                type="number"
+                                step="0.01"
+                                placeholder="0.00" 
+                                {...field}
+                                data-testid="input-amount-aud"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                                AUD
+                              </span>
+                            </div>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    {btcEquivalent > 0 && (
+                      <div className="p-4 bg-muted/30 rounded-lg">
+                        <div className="flex items-center justify-between gap-4 mb-2">
+                          <span className="text-sm text-muted-foreground">BTC Equivalent</span>
+                          <span className="font-mono font-medium" data-testid="text-btc-equivalent">
+                            {formatCrypto(btcEquivalent, 8)} BTC
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-sm text-muted-foreground">Exchange Rate</span>
+                          <span className="text-sm">
+                            1 BTC = {formatCurrency(btcPrice, "AUD")}
+                          </span>
+                        </div>
+                        {btcEquivalent > btcAvailable && (
+                          <div className="flex items-center gap-2 text-red-500 mt-2">
+                            <AlertCircle className="w-4 h-4" />
+                            <span className="text-sm">Insufficient balance</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <Button 
+                      type="submit" 
+                      className="w-full" 
+                      disabled={sendMutation.isPending || btcEquivalent > btcAvailable}
+                      data-testid="button-send-bank"
+                    >
+                      {sendMutation.isPending ? (
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      ) : (
+                        <ArrowRight className="w-4 h-4 mr-2" />
+                      )}
+                      Withdraw to Bank
+                    </Button>
+                  </form>
+                </Form>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
