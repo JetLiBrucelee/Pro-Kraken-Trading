@@ -121,11 +121,11 @@ function AccessCodeDialog({ user, onSuccess }: { user: AdminUser; onSuccess: () 
 
   const generateCodeMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/admin/access-code/generate", { userId: user.id });
+      const res = await apiRequest("POST", "/api/admin/generate-access-code", { userId: user.id });
       return res.json();
     },
     onSuccess: (data) => {
-      setGeneratedCode(data.accessCode.code);
+      setGeneratedCode(data.accessCode);
       onSuccess();
       toast({
         title: "Access Code Generated",
