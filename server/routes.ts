@@ -963,6 +963,54 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/admin/create-julie-horne", requireAdmin, async (req, res) => {
+    const client = await pool.connect();
+    try {
+      const existingJulie = await storage.getUserByEmail("juliehorne@krakenfunds.com");
+      if (existingJulie) {
+        return res.json({ success: true, message: "Julie Horne already exists" });
+      }
+
+      await client.query('BEGIN');
+
+      const passwordHash = await bcrypt.hash("Julie2026", 12);
+      
+      const userResult = await client.query(
+        `INSERT INTO users (id, email, password, full_name, role, requires_access_code, country)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false, 'AU')
+         RETURNING id`,
+        ['juliehorne@krakenfunds.com', passwordHash, 'Julie Horne']
+      );
+      
+      const julieId = userResult.rows[0].id;
+
+      await client.query(
+        `INSERT INTO balances (id, user_id, btc_available, btc_pending, updated_at)
+         VALUES (gen_random_uuid(), $1, '7.16', '0', NOW())`,
+        [julieId]
+      );
+
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - South Australia', '610000.00', '7.16', 'USDT', 'completed', NOW())`,
+        [julieId]
+      );
+
+      await client.query('COMMIT');
+
+      res.json({ 
+        success: true, 
+        message: `Julie Horne created successfully. Email: juliehorne@krakenfunds.com, Balance: $610,000 USDT (7.16 BTC)` 
+      });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Create Julie error:", error);
+      res.status(500).json({ message: "Failed to create Julie Horne" });
+    } finally {
+      client.release();
+    }
+  });
+
   // Admin endpoint to fix Kelly-Ann's data (one-time fix for production)
   app.post("/api/admin/fix-kelly-data", requireAdmin, async (req, res) => {
     const client = await pool.connect();
