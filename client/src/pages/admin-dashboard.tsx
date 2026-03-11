@@ -1138,9 +1138,6 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
   const [isBarryCreated, setIsBarryCreated] = useState(false);
   const [isFixingBarry, setIsFixingBarry] = useState(false);
   const [isBarryFixed, setIsBarryFixed] = useState(false);
-  const [isCreatingJulie, setIsCreatingJulie] = useState(false);
-  const [isJulieCreated, setIsJulieCreated] = useState(false);
-
   const handleFixData = async () => {
     setIsFixing(true);
     try {
@@ -1186,30 +1183,6 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
       });
     } finally {
       setIsCreatingBarry(false);
-    }
-  };
-
-  const handleCreateJulie = async () => {
-    setIsCreatingJulie(true);
-    try {
-      const response = await apiRequest("POST", "/api/admin/create-julie-horne", {});
-      const result = await response.json();
-      
-      toast({
-        title: "User Created Successfully",
-        description: result.message || "Julie Horne has been created.",
-      });
-      setIsJulieCreated(true);
-      
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to create user. Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsCreatingJulie(false);
     }
   };
 
@@ -1301,36 +1274,6 @@ function DataFixCard({ toast }: { toast: ReturnType<typeof useToast>["toast"] })
               <>
                 <UserPlus className="w-4 h-4 mr-2" />
                 Create Barry Scott
-              </>
-            )}
-          </Button>
-        </div>
-
-        <div className="border-t pt-4 space-y-2">
-          <p className="text-sm font-medium">Create New User</p>
-          <p className="text-sm text-muted-foreground">
-            Create Julie Horne (South Australia) with $610,000 USDT balance.
-          </p>
-          <Button 
-            onClick={handleCreateJulie}
-            disabled={isCreatingJulie || isJulieCreated}
-            variant={isJulieCreated ? "secondary" : "default"}
-            data-testid="button-create-julie"
-          >
-            {isCreatingJulie ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Creating User...
-              </>
-            ) : isJulieCreated ? (
-              <>
-                <Check className="w-4 h-4 mr-2" />
-                Julie Horne Created
-              </>
-            ) : (
-              <>
-                <UserPlus className="w-4 h-4 mr-2" />
-                Create Julie Horne
               </>
             )}
           </Button>

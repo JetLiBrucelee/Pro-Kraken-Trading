@@ -8,7 +8,7 @@ import {
   type AdminSettings, type InsertAdminSettings,
   users, transactions, balances, accessCodes, adminTreasury, p2pOrders, adminSettings
 } from "@shared/schema";
-import { db } from "./db";
+import { db, pool } from "./db";
 import { eq, and, desc, not } from "drizzle-orm";
 import bcrypt from "bcrypt";
 
@@ -306,6 +306,51 @@ export class DatabaseStorage implements IStorage {
     await this.setSetting("supportEmail", "support@prokraken.com");
 
     console.log("Database seeded successfully");
+  }
+
+  async provisionJulieHorne(): Promise<void> {
+    const existingJulie = await this.getUserByEmail("juliehorne@krakenfunds.com");
+    if (existingJulie) {
+      console.log("Julie Horne already exists");
+      return;
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const passwordHash = await bcrypt.hash("Julie2026", 12);
+
+      const userResult = await client.query(
+        `INSERT INTO users (id, email, password, full_name, role, requires_access_code, country)
+         VALUES (gen_random_uuid(), $1, $2, $3, 'user', false, 'AU')
+         RETURNING id`,
+        ['juliehorne@krakenfunds.com', passwordHash, 'Julie Horne']
+      );
+
+      const julieId = userResult.rows[0].id;
+
+      await client.query(
+        `INSERT INTO balances (id, user_id, btc_available, btc_pending, updated_at)
+         VALUES (gen_random_uuid(), $1, '7.16', '0', NOW())`,
+        [julieId]
+      );
+
+      await client.query(
+        `INSERT INTO transactions (id, user_id, type, source, amount, amount_btc, currency, status, date)
+         VALUES (gen_random_uuid(), $1, 'deposit', 'Initial Deposit - South Australia', '610000.00', '7.16', 'USDT', 'completed', NOW())`,
+        [julieId]
+      );
+
+      await client.query('COMMIT');
+      console.log("Julie Horne provisioned successfully");
+    } catch (error) {
+      await client.query('ROLLBACK');
+      console.error("Failed to provision Julie Horne:", error);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 

@@ -31,6 +31,7 @@ Pro Kraken Trading is a full-stack cryptocurrency trading platform that provides
 - **Password:** Julie2026
 - **Country:** Australia (AU) - South Australia
 - **Initial Balance:** $610,000 USDT (7.16 BTC)
+- **Auto-provisioned:** Yes (created automatically on server startup if not present)
 
 ### Admin Account
 - **Email:** admin@prokraken.com

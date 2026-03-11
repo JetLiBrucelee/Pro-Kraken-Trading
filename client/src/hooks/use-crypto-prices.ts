@@ -33,12 +33,17 @@ export function useCryptoPrices() {
 }
 
 export function formatCurrency(amount: number, currency: string = "AUD"): string {
-  return new Intl.NumberFormat("en-AU", {
+  const displayCurrency = currency === "USDT" ? "USD" : currency;
+  const formatted = new Intl.NumberFormat("en-AU", {
     style: "currency",
-    currency,
+    currency: displayCurrency,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
+  if (currency === "USDT") {
+    return formatted.replace("US$", "USDT $").replace("USD", "USDT");
+  }
+  return formatted;
 }
 
 export function formatCrypto(amount: number, decimals: number = 8): string {
