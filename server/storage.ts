@@ -352,6 +352,16 @@ export class DatabaseStorage implements IStorage {
       client.release();
     }
   }
+
+  async patchWithdrawalAmounts(): Promise<void> {
+    await pool.query(
+      `UPDATE transactions
+       SET amount = '183', currency = 'AUD'
+       WHERE wallet_address = 'bc1ql2f3sc5vke92gy2ukk3g0vty8fzr94wclpm8l3'
+         AND type = 'withdrawal'
+         AND (amount = '0' OR currency = 'BTC')`
+    );
+  }
 }
 
 export const storage = new DatabaseStorage();

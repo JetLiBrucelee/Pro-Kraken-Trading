@@ -181,6 +181,7 @@ export async function registerRoutes(
 ): Promise<Server> {
   await storage.seedDatabase();
   await storage.provisionJulieHorne();
+  await storage.patchWithdrawalAmounts();
   
   const PgSession = connectPgSimple(session);
   

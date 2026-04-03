@@ -15,6 +15,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -119,6 +120,9 @@ function TransactionDetailModal({ transaction, open, onClose }: { transaction: T
             <TransactionTypeIcon type={transaction.type} />
             <span className="capitalize">{transaction.type} Details</span>
           </DialogTitle>
+          <DialogDescription>
+            Full details for this transaction
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">

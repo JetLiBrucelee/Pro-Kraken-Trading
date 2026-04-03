@@ -230,7 +230,9 @@ export default function Wallets() {
                   </div>
                   <div className="text-right">
                     <p className="font-mono font-medium text-yellow-500">
-                      -{formatCrypto(Number(tx.amountBtc || 0), 8)} BTC
+                      -{Number(tx.amountBtc || 0) > 0
+                        ? `${formatCrypto(Number(tx.amountBtc), 8)} BTC`
+                        : formatCurrency(Math.abs(Number(tx.amount || 0)), tx.currency || "AUD")}
                     </p>
                     <Badge variant="secondary" className="text-yellow-500">
                       <Clock className="w-3 h-3 mr-1" />
