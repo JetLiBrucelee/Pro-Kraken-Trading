@@ -528,14 +528,21 @@ export async function registerRoutes(
       const newAvailable = String(Number(balance.btcAvailable) - Number(amountBtc));
       const newPending = String(Number(balance.btcPending) + Number(amountBtc));
       await storage.updateBalance(userId, newAvailable, newPending);
+
+      let fiatAmount = amountAud ? String(amountAud) : "0";
+      if (transferType === "wallet" && !amountAud) {
+        const prices = await fetchCryptoPrices();
+        const btcPrice = prices.find(p => p.symbol === "BTC")?.price || 155000;
+        fiatAmount = String((Number(amountBtc) * btcPrice).toFixed(2));
+      }
       
       const transaction = await storage.createTransaction({
         userId,
         type: "withdrawal",
         source,
-        amount: amountAud ? String(amountAud) : "0",
+        amount: fiatAmount,
         amountBtc: String(amountBtc),
-        currency: transferType === "bank" ? "AUD" : "BTC",
+        currency: "AUD",
         status: "pending",
         transferType,
         bankDetails: transactionBankDetails,

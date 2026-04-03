@@ -12,6 +12,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
 import { 
   History as HistoryIcon, 
   Search, 
@@ -19,11 +26,12 @@ import {
   CheckCircle2, 
   AlertCircle,
   Download,
-  Filter,
   ArrowUpRight,
-  ArrowDownLeft
+  ArrowDownLeft,
+  Copy,
+  Check,
 } from "lucide-react";
-import { formatCurrency } from "@/hooks/use-crypto-prices";
+import { formatCurrency, formatCrypto } from "@/hooks/use-crypto-prices";
 import type { Transaction } from "@shared/schema";
 
 function StatusBadge({ status }: { status: string }) {
@@ -59,7 +67,153 @@ function TransactionTypeIcon({ type }: { type: string }) {
   );
 }
 
-function TransactionCard({ transaction }: { transaction: Transaction }) {
+function displayAmount(transaction: Transaction, isIncoming: boolean): string {
+  const sign = isIncoming ? "+" : "-";
+  const amt = Number(transaction.amount);
+  if (transaction.currency === "BTC" || (amt === 0 && transaction.amountBtc)) {
+    const btc = Number(transaction.amountBtc || 0);
+    return `${sign}${formatCrypto(btc, 8)} BTC`;
+  }
+  return `${sign}${formatCurrency(Math.abs(amt), transaction.currency)}`;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button onClick={handleCopy} className="ml-1 text-muted-foreground hover:text-foreground transition-colors" data-testid="button-copy-text">
+      {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
+
+function TransactionDetailModal({ transaction, open, onClose }: { transaction: Transaction | null; open: boolean; onClose: () => void }) {
+  if (!transaction) return null;
+
+  const date = new Date(transaction.date);
+  const formattedDate = date.toLocaleDateString("en-AU", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+  const formattedTime = date.toLocaleTimeString("en-AU", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const isIncoming = transaction.type === "deposit" || transaction.type === "receive";
+  const amtNum = Number(transaction.amount);
+  const btcNum = Number(transaction.amountBtc || 0);
+
+  const bankDetails = transaction.bankDetails as Record<string, string> | null;
+
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      <DialogContent className="max-w-md" data-testid="modal-transaction-detail">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <TransactionTypeIcon type={transaction.type} />
+            <span className="capitalize">{transaction.type} Details</span>
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-muted-foreground text-sm">Status</span>
+            <StatusBadge status={transaction.status} />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground text-sm">Date</span>
+              <span className="text-sm font-medium">{formattedDate} {formattedTime}</span>
+            </div>
+
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-muted-foreground text-sm">Source</span>
+              <span className="text-sm font-medium text-right break-all">{transaction.source}</span>
+            </div>
+
+            {btcNum > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground text-sm">Amount (BTC)</span>
+                <span className={`font-mono font-bold text-sm ${isIncoming ? "text-green-500" : ""}`}>
+                  {isIncoming ? "+" : "-"}{formatCrypto(btcNum, 8)} BTC
+                </span>
+              </div>
+            )}
+
+            {amtNum > 0 && transaction.currency !== "BTC" && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground text-sm">Amount ({transaction.currency})</span>
+                <span className={`font-mono font-bold text-sm ${isIncoming ? "text-green-500" : ""}`}>
+                  {isIncoming ? "+" : "-"}{formatCurrency(Math.abs(amtNum), transaction.currency)}
+                </span>
+              </div>
+            )}
+
+            {transaction.walletAddress && (
+              <div className="flex items-start justify-between gap-4">
+                <span className="text-muted-foreground text-sm shrink-0">Wallet Address</span>
+                <div className="flex items-center text-right">
+                  <span className="text-xs font-mono break-all">{transaction.walletAddress}</span>
+                  <CopyButton text={transaction.walletAddress} />
+                </div>
+              </div>
+            )}
+
+            {bankDetails && (
+              <>
+                {bankDetails.bankName && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground text-sm">Bank</span>
+                    <span className="text-sm font-medium">{bankDetails.bankName}</span>
+                  </div>
+                )}
+                {bankDetails.accountName && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground text-sm">Account Name</span>
+                    <span className="text-sm font-medium">{bankDetails.accountName}</span>
+                  </div>
+                )}
+                {bankDetails.bsb && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground text-sm">BSB</span>
+                    <span className="text-sm font-mono">{bankDetails.bsb}</span>
+                  </div>
+                )}
+                {bankDetails.accountNumber && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground text-sm">Account Number</span>
+                    <span className="text-sm font-mono">{bankDetails.accountNumber}</span>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <Separator />
+
+          <div className="flex items-start justify-between gap-4">
+            <span className="text-muted-foreground text-sm shrink-0">Transaction ID</span>
+            <div className="flex items-center">
+              <span className="text-xs font-mono text-muted-foreground break-all">{transaction.id}</span>
+              <CopyButton text={transaction.id} />
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TransactionCard({ transaction, onClick }: { transaction: Transaction; onClick: () => void }) {
   const date = new Date(transaction.date);
   const formattedDate = date.toLocaleDateString("en-AU", {
     day: "2-digit",
@@ -74,7 +228,11 @@ function TransactionCard({ transaction }: { transaction: Transaction }) {
   const isIncoming = transaction.type === "deposit" || transaction.type === "receive";
 
   return (
-    <Card className="hover-elevate" data-testid={`card-transaction-${transaction.id}`}>
+    <Card
+      className="hover-elevate cursor-pointer"
+      onClick={onClick}
+      data-testid={`card-transaction-${transaction.id}`}
+    >
       <CardContent className="p-4">
         <div className="flex items-center gap-4">
           <TransactionTypeIcon type={transaction.type} />
@@ -91,7 +249,7 @@ function TransactionCard({ transaction }: { transaction: Transaction }) {
 
           <div className="text-right">
             <p className={`font-mono font-bold ${isIncoming ? "text-green-500" : ""}`}>
-              {isIncoming ? "+" : "-"}{formatCurrency(Math.abs(Number(transaction.amount)), transaction.currency)}
+              {displayAmount(transaction, isIncoming)}
             </p>
             <p className="text-xs text-muted-foreground">
               {formattedDate} {formattedTime}
@@ -107,6 +265,7 @@ export default function History() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
 
   const { data: userData, isLoading } = useQuery<{
     transactions: Transaction[];
@@ -238,10 +397,16 @@ export default function History() {
           </Card>
         ) : (
           filteredTransactions.map((tx) => (
-            <TransactionCard key={tx.id} transaction={tx} />
+            <TransactionCard key={tx.id} transaction={tx} onClick={() => setSelectedTx(tx)} />
           ))
         )}
       </div>
+
+      <TransactionDetailModal
+        transaction={selectedTx}
+        open={!!selectedTx}
+        onClose={() => setSelectedTx(null)}
+      />
     </div>
   );
 }
