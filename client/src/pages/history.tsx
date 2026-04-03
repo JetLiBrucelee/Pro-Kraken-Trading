@@ -141,7 +141,9 @@ function TransactionDetailModal({ transaction, open, onClose }: { transaction: T
 
             <div className="flex items-start justify-between gap-4">
               <span className="text-muted-foreground text-sm">Source</span>
-              <span className="text-sm font-medium text-right break-all">{transaction.source}</span>
+              <span className="text-sm font-medium text-right break-all">
+                {(transaction.type === "send" || transaction.type === "withdrawal") ? "Kraken Wallet" : transaction.source}
+              </span>
             </div>
 
             {btcNum > 0 && (

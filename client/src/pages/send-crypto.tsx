@@ -97,8 +97,8 @@ export default function SendCrypto() {
   const btcPrice = userData?.btcPrice || 155000;
   const userCountry = userData?.country || "AU";
   const isNZ = userCountry === "NZ";
-  const currencyCode = isNZ ? "NZD" : "AUD";
-  // NZD to AUD conversion: 1 AUD = ~1.08 NZD
+  const currencyCode = isNZ ? "NZD" : "USD";
+  // NZD to USD conversion rate via AUD proxy: 1 USD ≈ 1.08 NZD
   const fiatPrice = isNZ ? btcPrice * 1.08 : btcPrice;
 
   const walletForm = useForm<WalletSendInput>({
@@ -185,7 +185,7 @@ export default function SendCrypto() {
       transferType: "bank",
       amountBtc: btcAmount.toFixed(8),
       amountFiat: data.amountFiat,
-      currency: "AUD",
+      currency: "USD",
       bankDetails: {
         bankName: data.bankName,
         accountName: data.accountName,
@@ -282,7 +282,7 @@ export default function SendCrypto() {
                   {formatCrypto(btcAvailable, 8)} BTC
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {formatCurrency(btcAvailable * btcPrice, "AUD")}
+                  {formatCurrency(btcAvailable * btcPrice, "USD")}
                 </p>
               </div>
             </div>
@@ -354,7 +354,7 @@ export default function SendCrypto() {
                         <FormMessage />
                         {field.value && !isNaN(Number(field.value)) && (
                           <p className="text-sm text-muted-foreground">
-                            {formatCurrency(Number(field.value) * btcPrice, "AUD")}
+                            {formatCurrency(Number(field.value) * btcPrice, "USD")}
                           </p>
                         )}
                       </FormItem>
@@ -611,7 +611,7 @@ export default function SendCrypto() {
                       name="amountFiat"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Amount (AUD)</FormLabel>
+                          <FormLabel>Amount (USD)</FormLabel>
                           <FormControl>
                             <div className="relative">
                               <Input 
@@ -619,10 +619,10 @@ export default function SendCrypto() {
                                 step="0.01"
                                 placeholder="0.00" 
                                 {...field}
-                                data-testid="input-amount-aud"
+                                data-testid="input-amount-usd"
                               />
                               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                                AUD
+                                USD
                               </span>
                             </div>
                           </FormControl>
@@ -642,7 +642,7 @@ export default function SendCrypto() {
                         <div className="flex items-center justify-between gap-4">
                           <span className="text-sm text-muted-foreground">Exchange Rate</span>
                           <span className="text-sm">
-                            1 BTC = {formatCurrency(btcPrice, "AUD")}
+                            1 BTC = {formatCurrency(btcPrice, "USD")}
                           </span>
                         </div>
                         {btcEquivalent > btcAvailable && (
